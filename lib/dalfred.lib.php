@@ -166,3 +166,89 @@ function dalfred_js_translations($langs, string $agentName): array
         'commandShared' => $langs->transnoentities('ChatCommandShared'),
     );
 }
+
+/**
+ * Collect the reasons of a failure into a list for setEventMessages().
+ *
+ * Dolibarr objects report a failure in $obj->error and/or $obj->errors, a
+ * failed query in $db->lasterror(). The admin pages used to show a bare
+ * "Error"; this returns the actual reasons, deduplicated, with a pointer to
+ * the Dolibarr log when nothing was reported.
+ *
+ * @param  Translate          $langs  Languages
+ * @param  string|null        $error  Main error message
+ * @param  array<mixed>|null  $errors Additional error messages
+ * @return string[]
+ */
+function dalfred_error_details($langs, $error = '', $errors = array()): array
+{
+    $details = array();
+    foreach (array_merge(array($error), is_array($errors) ? $errors : array()) as $msg) {
+        $msg = trim((string) $msg);
+        if ($msg !== '' && !in_array($msg, $details, true)) {
+            $details[] = $msg;
+        }
+    }
+    if ($details === array()) {
+        $details[] = $langs->trans('DalfredErrorSeeLog');
+    }
+
+    return $details;
+}
+
+/**
+ * Store a new API key on a user, touching only the api_key column.
+ *
+ * User::update() rewrites the whole user record and refuses it for reasons
+ * unrelated to the key (invalid e-mail with USER_MAIL_REQUIRED, a login with
+ * a character now forbidden by MAIN_LOGIN_BADCHARUNAUTHORIZED, a linked
+ * member or contact that fails to update, another module's trigger...).
+ * The key is encrypted exactly as User::update() does from Dolibarr 17 to 23
+ * (dolEncrypt with the 'dolibarr' seed), so the REST API and the user card
+ * read it unchanged.
+ *
+ * @param  DoliDB $db       Database handler
+ * @param  int    $userId   Target user id
+ * @param  string $apiKey   Clear API key
+ * @param  int    $actorId  User performing the change
+ * @param  int    $entity   Current entity (users of entity 0 or $entity only)
+ * @param  string $error    Set to the reason on failure
+ * @return int              1 on success, -1 on failure
+ */
+function dalfred_store_user_api_key($db, $userId, $apiKey, $actorId, $entity, &$error = ''): int
+{
+    global $langs;
+
+    if (is_object($langs)) {
+        $langs->load('errors');
+    }
+    $error = '';
+    if ((int) $userId <= 0 || (string) $apiKey === '') {
+        $error = is_object($langs) ? $langs->trans('ErrorBadParameters') : 'Bad parameters';
+        return -1;
+    }
+    if (!function_exists('dolEncrypt')) {
+        require_once DOL_DOCUMENT_ROOT.'/core/lib/security.lib.php';
+    }
+    $stored = dolEncrypt((string) $apiKey, '', '', 'dolibarr');
+
+    $sql = "UPDATE ".MAIN_DB_PREFIX."user";
+    $sql .= " SET api_key = '".$db->escape($stored)."'";
+    $sql .= ", fk_user_modif = ".((int) $actorId);
+    $sql .= " WHERE rowid = ".((int) $userId);
+    $sql .= " AND entity IN (0, ".((int) $entity).")";
+
+    $resql = $db->query($sql);
+    if (!$resql) {
+        $error = $db->lasterror();
+        dol_syslog('dalfred_store_user_api_key: '.$error, LOG_ERR);
+        return -1;
+    }
+    if ($db->affected_rows($resql) < 1) {
+        $error = is_object($langs) ? $langs->trans('ErrorRecordNotFound') : 'Record not found';
+        dol_syslog('dalfred_store_user_api_key: user '.((int) $userId).' not found in entity '.((int) $entity), LOG_WARNING);
+        return -1;
+    }
+
+    return 1;
+}

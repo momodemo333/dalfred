@@ -139,7 +139,7 @@ if ($action === 'update_permissions' && $userid > 0) {
 	if ($permissions->setUserOptIn($userid, $enabled, $user->id)) {
 		setEventMessages($langs->trans('DalfredSqlPermissionsUpdated'), null, 'mesgs');
 	} else {
-		setEventMessages($langs->trans('Error'), null, 'errors');
+		setEventMessages($langs->trans('DalfredPermissionsSaveFailed'), dalfred_error_details($langs, $db->lasterror()), 'errors');
 	}
 	header('Location: '.$_SERVER['PHP_SELF']);
 	exit;

@@ -27,6 +27,8 @@ if (!$res) {
 
 require_once __DIR__.'/vendor/autoload.php';
 
+require_once __DIR__.'/lib/dalfred.lib.php';
+
 $langs->loadLangs(array("dalfred@dalfred"));
 
 if (!$user->hasRight('dalfred', 'use')) {
@@ -114,7 +116,7 @@ if ($action == 'add') {
             setEventMessages($langs->trans("KnowledgeSaved"), null, 'mesgs');
             $action = '';
         } else {
-            setEventMessages($langs->trans("Error"), null, 'errors');
+            setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
             $action = 'create';
         }
     } elseif ($hasError) {
@@ -133,7 +135,8 @@ if ($action == 'delete' && $id > 0) {
     if ($resql && $db->affected_rows($resql) > 0) {
         setEventMessages($langs->trans("KnowledgeDeleted"), null, 'mesgs');
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        $langs->load("errors");
+        setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $resql ? $langs->trans("ErrorRecordNotFound") : $db->lasterror()), 'errors');
     }
     header('Location: '.$_SERVER["PHP_SELF"].'?search_text='.urlencode($search_text).'&search_scope='.urlencode($search_scope).'&search_category='.urlencode($search_category));
     exit;
@@ -181,7 +184,7 @@ if ($action == 'update' && $id > 0) {
         if ($resql) {
             setEventMessages($langs->trans("KnowledgeUpdated"), null, 'mesgs');
         } else {
-            setEventMessages($langs->trans("Error"), null, 'errors');
+            setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
         }
         $action = '';
     } elseif ($action != 'edit') {

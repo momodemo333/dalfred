@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.35.2] - 2026-11-27
+
+### Fixed
+- **"Generate" an API key (Setup > Permissions) failed with a bare "Error" on
+  some users.** Dalfred saved the key by rewriting the whole user record, which
+  Dolibarr refuses for reasons unrelated to the key: an invalid or empty e-mail
+  when e-mails are required (`USER_MAIL_REQUIRED`), a login holding a character
+  now forbidden (`@` by default), a linked member or contact that fails to
+  update, another module's trigger. Dalfred now writes only the API key,
+  encrypted exactly as Dolibarr does (17 to 23), so the REST API and the user
+  card read it unchanged. Reproduced in dev with a user without e-mail and a
+  login with `@`: both now get a working key.
+- **Admin and user pages now say why an action failed** instead of "Error":
+  loading the user, saving a setting or the permissions (Permissions, SQL
+  access), purging the logs, editing or deleting a knowledge entry or a smart
+  query. The message names the action and gives the reason (database error,
+  record not found, or a pointer to the Dolibarr log when none was given).
+- Permissions tab: a toggle whose value was not saved no longer reports
+  "Permissions updated". The "Generate" link checks the page's current token
+  (it was refused, silently, when the token rolls on each call), and an
+  expired token now says so.
+
 ## [2.35.1] - 2026-11-17
 
 ### Fixed

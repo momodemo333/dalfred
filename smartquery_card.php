@@ -25,6 +25,8 @@ if (!$res) {
     die("Main include failed");
 }
 
+require_once __DIR__.'/lib/dalfred.lib.php';
+
 $langs->loadLangs(array("dalfred@dalfred"));
 
 if (!$user->hasRight('dalfred', 'use')) {
@@ -160,7 +162,7 @@ if ($action == 'add') {
                     header('Location: ' . $_SERVER["PHP_SELF"] . '?id=' . (int) $newid);
                     exit;
                 } else {
-                    setEventMessages($langs->trans("Error"), null, 'errors');
+                    setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
                     $action = 'create';
                 }
             }
@@ -220,7 +222,7 @@ if ($action == 'update' && $id > 0) {
                         header('Location: ' . $_SERVER["PHP_SELF"] . '?id=' . (int) $id);
                         exit;
                     } else {
-                        setEventMessages($langs->trans("Error"), null, 'errors');
+                        setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
                         $action = 'edit';
                     }
                 }
@@ -246,7 +248,7 @@ if ($action == 'duplicate' && $id > 0 && $query) {
         header('Location: ' . $_SERVER["PHP_SELF"] . '?id=' . (int) $newid);
         exit;
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
     }
 }
 
@@ -268,7 +270,8 @@ if ($action == 'confirm_delete' && $confirm == 'yes' && $id > 0) {
             header('Location: ' . dol_buildpath('/dalfred/smartquery_list.php', 1));
             exit;
         } else {
-            setEventMessages($langs->trans("Error"), null, 'errors');
+            $langs->load("errors");
+            setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $result ? $langs->trans("ErrorRecordNotFound") : $db->lasterror()), 'errors');
         }
     }
 }

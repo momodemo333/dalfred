@@ -49,9 +49,11 @@ $userid = GETPOST('userid', 'int');
 
 // Generate API key for a user
 if ($action == 'generate_api_key' && $userid > 0) {
+    // The link carries the token of the page that displayed it, which is
+    // currentToken() here (newToken() is the next one when the token rolls).
     $token = GETPOST('token', 'alpha');
-    if (!$token || $token != newToken()) {
-        // CSRF protection - silently redirect
+    if (!$token || $token !== currentToken()) {
+        setEventMessages($langs->trans("DalfredApiKeyGenerateFailed"), array($langs->trans("DalfredErrorBadToken")), 'errors');
         header("Location: ".$_SERVER["PHP_SELF"]);
         exit;
     }
@@ -60,16 +62,20 @@ if ($action == 'generate_api_key' && $userid > 0) {
     $result = $tmpUser->fetch($userid);
 
     if ($result > 0) {
-        $tmpUser->api_key = getRandomPassword(true, null, 64);
-        $result = $tmpUser->update($user);
-
-        if ($result > 0) {
+        // Only the api_key column is written: User::update() would rewrite
+        // the whole record and refuse it for unrelated reasons (e-mail,
+        // login, linked member, another module's trigger).
+        $apiKey = getRandomPassword(true, null, 64);
+        $storeError = '';
+        if (dalfred_store_user_api_key($db, $tmpUser->id, $apiKey, $user->id, $conf->entity, $storeError) > 0) {
             setEventMessages($langs->trans("ApiKeyGenerated", $tmpUser->login), null, 'mesgs');
         } else {
-            setEventMessages($langs->trans("Error"), null, 'errors');
+            setEventMessages($langs->trans("DalfredApiKeyGenerateFailedFor", $tmpUser->login), dalfred_error_details($langs, $storeError), 'errors');
         }
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        $langs->load("errors");
+        $reason = ($result == 0) ? $langs->trans("ErrorRecordNotFound") : $tmpUser->error;
+        setEventMessages($langs->trans("DalfredUserFetchFailed", $userid), dalfred_error_details($langs, $reason, $tmpUser->errors), 'errors');
     }
     header("Location: ".$_SERVER["PHP_SELF"]);
     exit;
@@ -78,40 +84,55 @@ if ($action == 'generate_api_key' && $userid > 0) {
 // Handle global toolkit toggle
 if ($action == 'update_global_mysql') {
     $value = GETPOST('DALFRED_MYSQL_TOOLKIT_ENABLED', 'int') ? '1' : '0';
-    dolibarr_set_const($db, 'DALFRED_MYSQL_TOOLKIT_ENABLED', $value, 'chaine', 0, 'Enable MySQL toolkit for Dalfred', $conf->entity);
-    setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    if (dolibarr_set_const($db, 'DALFRED_MYSQL_TOOLKIT_ENABLED', $value, 'chaine', 0, 'Enable MySQL toolkit for Dalfred', $conf->entity) > 0) {
+        setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans("DalfredSettingSaveFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
+    }
     header("Location: ".$_SERVER["PHP_SELF"]);
     exit;
 }
 
 if ($action == 'update_global_mysql_write') {
     $value = GETPOST('DALFRED_MYSQL_TOOLKIT_WRITE_ENABLED', 'int') ? '1' : '0';
-    dolibarr_set_const($db, 'DALFRED_MYSQL_TOOLKIT_WRITE_ENABLED', $value, 'chaine', 0, 'Enable MySQL write for Dalfred', $conf->entity);
-    setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    if (dolibarr_set_const($db, 'DALFRED_MYSQL_TOOLKIT_WRITE_ENABLED', $value, 'chaine', 0, 'Enable MySQL write for Dalfred', $conf->entity) > 0) {
+        setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans("DalfredSettingSaveFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
+    }
     header("Location: ".$_SERVER["PHP_SELF"]);
     exit;
 }
 
 if ($action == 'update_global_mysql_schema') {
     $value = GETPOST('DALFRED_MYSQL_SCHEMA_ENABLED', 'int') ? '1' : '0';
-    dolibarr_set_const($db, 'DALFRED_MYSQL_SCHEMA_ENABLED', $value, 'chaine', 0, 'Enable MySQL schema introspection for Dalfred', $conf->entity);
-    setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    if (dolibarr_set_const($db, 'DALFRED_MYSQL_SCHEMA_ENABLED', $value, 'chaine', 0, 'Enable MySQL schema introspection for Dalfred', $conf->entity) > 0) {
+        setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans("DalfredSettingSaveFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
+    }
     header("Location: ".$_SERVER["PHP_SELF"]);
     exit;
 }
 
 if ($action == 'update_global_smartquery') {
     $value = GETPOST('DALFRED_SMARTQUERY_ENABLED', 'int') ? '1' : '0';
-    dolibarr_set_const($db, 'DALFRED_SMARTQUERY_ENABLED', $value, 'chaine', 0, 'Enable Smart Queries for Dalfred', $conf->entity);
-    setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    if (dolibarr_set_const($db, 'DALFRED_SMARTQUERY_ENABLED', $value, 'chaine', 0, 'Enable Smart Queries for Dalfred', $conf->entity) > 0) {
+        setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans("DalfredSettingSaveFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
+    }
     header("Location: ".$_SERVER["PHP_SELF"]);
     exit;
 }
 
 if ($action == 'update_global_file_gen') {
     $value = GETPOST('DALFRED_FILE_GEN_ENABLED', 'int') ? '1' : '0';
-    dolibarr_set_const($db, 'DALFRED_FILE_GEN_ENABLED', $value, 'chaine', 0, 'Enable file generation by the agent', $conf->entity);
-    setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    if (dolibarr_set_const($db, 'DALFRED_FILE_GEN_ENABLED', $value, 'chaine', 0, 'Enable file generation by the agent', $conf->entity) > 0) {
+        setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans("DalfredSettingSaveFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
+    }
     header("Location: ".$_SERVER["PHP_SELF"]);
     exit;
 }
@@ -121,8 +142,11 @@ if ($action == 'update_file_gen_max_size') {
     if ($mb < 1) $mb = 1;
     if ($mb > 100) $mb = 100; // sanity cap
     $bytes = $mb * 1024 * 1024;
-    dolibarr_set_const($db, 'DALFRED_FILE_GEN_MAX_SIZE', (string) $bytes, 'chaine', 0, 'Max file size in bytes for generated files', $conf->entity);
-    setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    if (dolibarr_set_const($db, 'DALFRED_FILE_GEN_MAX_SIZE', (string) $bytes, 'chaine', 0, 'Max file size in bytes for generated files', $conf->entity) > 0) {
+        setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
+    } else {
+        setEventMessages($langs->trans("DalfredSettingSaveFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
+    }
     header("Location: ".$_SERVER["PHP_SELF"]);
     exit;
 }
@@ -154,7 +178,7 @@ if ($action == 'update_permissions' && $userid > 0) {
     if ($db->query($sql)) {
         setEventMessages($langs->trans("PermissionsUpdated"), null, 'mesgs');
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        setEventMessages($langs->trans("DalfredPermissionsSaveFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
     }
 }
 

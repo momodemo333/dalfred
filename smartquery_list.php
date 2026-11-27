@@ -24,6 +24,8 @@ if (!$res) {
     die("Main include failed");
 }
 
+require_once __DIR__.'/lib/dalfred.lib.php';
+
 $langs->loadLangs(array("dalfred@dalfred"));
 
 if (!$user->hasRight('dalfred', 'use')) {
@@ -74,7 +76,8 @@ if ($action == 'delete' && $id > 0) {
     if ($resql && $db->affected_rows($resql) > 0) {
         setEventMessages($langs->trans("SmartQueryDeleted"), null, 'mesgs');
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        $langs->load("errors");
+        setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $resql ? $langs->trans("ErrorRecordNotFound") : $db->lasterror()), 'errors');
     }
     header('Location: ' . $_SERVER["PHP_SELF"] . '?search_text=' . urlencode($search_text) . '&search_category=' . urlencode($search_category) . '&search_scope=' . urlencode($search_scope));
     exit;

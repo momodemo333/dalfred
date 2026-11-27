@@ -77,7 +77,9 @@ if ($action == 'delete' && $id > 0 && $user->admin) {
     if ($resql && $db->affected_rows($resql) > 0) {
         setEventMessages($langs->trans("KnowledgeDeleted"), null, 'mesgs');
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        $langs->load("errors");
+        $reason = $resql ? $langs->trans("ErrorRecordNotFound") : $db->lasterror();
+        setEventMessages($langs->trans("DalfredKnowledgeDeleteFailed"), dalfred_error_details($langs, $reason), 'errors');
     }
     header('Location: '.$_SERVER["PHP_SELF"].'?search_text='.urlencode($search_text).'&search_scope='.urlencode($search_scope).'&search_category='.urlencode($search_category).'&search_user='.$search_user);
     exit;
@@ -125,7 +127,7 @@ if ($action == 'update' && $id > 0 && $user->admin) {
         if ($resql) {
             setEventMessages($langs->trans("KnowledgeUpdated"), null, 'mesgs');
         } else {
-            setEventMessages($langs->trans("Error"), null, 'errors');
+            setEventMessages($langs->trans("DalfredKnowledgeUpdateFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
         }
         $action = '';
     } elseif ($action != 'edit') {
@@ -141,7 +143,7 @@ if ($action == 'delete_all' && $user->admin) {
         $deleted = $db->affected_rows($resql);
         setEventMessages($langs->trans("LogsPurged", $deleted), null, 'mesgs');
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        setEventMessages($langs->trans("DalfredKnowledgeDeleteFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
     }
 }
 

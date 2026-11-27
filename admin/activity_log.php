@@ -69,7 +69,7 @@ if ($action == 'purge' && $user->admin) {
         $deleted = $db->affected_rows($resql);
         setEventMessages($langs->trans("LogsPurged", $deleted), null, 'mesgs');
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        setEventMessages($langs->trans("DalfredLogPurgeFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
     }
 }
 
@@ -81,7 +81,7 @@ if ($action == 'purge_all' && $user->admin) {
         $deleted = $db->affected_rows($resql);
         setEventMessages($langs->trans("LogsPurged", $deleted), null, 'mesgs');
     } else {
-        setEventMessages($langs->trans("Error"), null, 'errors');
+        setEventMessages($langs->trans("DalfredLogPurgeFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
     }
 }
 
