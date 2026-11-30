@@ -1,6 +1,6 @@
 # Dalfred
 
-Dalfred is an AI assistant module for [Dolibarr ERP/CRM](https://www.dolibarr.org/) (current version: 2.35.2).
+Dalfred is an AI assistant module for [Dolibarr ERP/CRM](https://www.dolibarr.org/) (current version: 2.35.3).
 
 It adds a chat-based interface backed by NeuronAI v3 and tool access to Dolibarr business data such as third parties, invoices, orders, products, accounting data, and knowledge entries.
 
@@ -56,6 +56,10 @@ This repository contains the module source code. When working from the source re
 - `docs/RATE_LIMITS.md`
 - `CHANGELOG.md`
 - Online documentation: https://www.e-dem.com
+
+## Privacy
+
+The update check (Setup > Modules > "Check for updates") sends anonymous statistics to e-dem.com: the module, Dolibarr and PHP versions, and a non-reversible hashed installation identifier. No URL, company name, e-mail, path or database type is sent, and Dalfred makes no other call to e-dem.com for this (no ping at installation, no cron). The identifier is a SHA-256 hash of the instance secret `instance_unique_id`, which never leaves your server; a second hash adds the host name, so a copy (test, pre-production) can be told from its original without the name ever being readable.
 
 ## Security
 
