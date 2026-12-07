@@ -38,6 +38,13 @@ if (!getDolGlobalString('DALFRED_SMARTQUERY_ENABLED') || !getDolGlobalString('DA
     accessforbidden('Smart Queries is not enabled');
 }
 
+// Smart Queries run SQL: they require the same individual grant as the chat's
+// SQL tool (Setup > Toolkit permissions), not only the right to use Dalfred.
+require_once __DIR__.'/vendor/autoload.php';
+if (!(new \Dalfred\Service\ToolkitPermissionService($db, (int) $user->id, (int) $conf->entity))->canUserUseMySQLToolkit()) {
+    accessforbidden($langs->trans("SmartQuerySqlAccessRequired"));
+}
+
 // Parameters
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');
@@ -54,26 +61,13 @@ if ($cancel) {
     exit;
 }
 
-// SQL validation function
-$dangerousKeywords = ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'TRUNCATE', 'GRANT', 'REVOKE', 'EXEC', 'EXECUTE', 'INTO OUTFILE', 'INTO DUMPFILE', 'LOAD_FILE', 'UNION', 'SLEEP', 'BENCHMARK', 'CALL', 'PROCEDURE'];
-
+// SQL validation: same validator as the execution path (one read-only
+// statement, credential columns and tables refused).
 function validateSelectOnly(string $sql): array
 {
-    global $dangerousKeywords;
-    $trimmed = trim($sql);
+    global $db, $user;
 
-    if (!preg_match('/^\s*SELECT\b/i', $trimmed)) {
-        return ['valid' => false, 'error' => 'Seules les requêtes SELECT sont autorisées.'];
-    }
-
-    foreach ($dangerousKeywords as $keyword) {
-        $cleanKeyword = str_replace(['\\b', '\\s+'], ['', ' '], $keyword);
-        if (preg_match('/\b' . preg_quote($keyword, '/') . '\b/i', $trimmed)) {
-            return ['valid' => false, 'error' => "Mot-clé interdit : {$cleanKeyword}"];
-        }
-    }
-
-    return ['valid' => true];
+    return (new \Dalfred\Service\ReadOnlySqlService($db, (int) $user->id, 'smartquery'))->check($sql);
 }
 
 // Fetch existing query if id is set
@@ -629,23 +623,19 @@ if ((empty($action) || in_array($action, ['testquery', 'delete'])) && $id > 0 &&
             print '<a href="' . dol_buildpath('/dalfred/smartquery_result.php', 1) . '?id=' . (int) $id . '">' . $langs->trans("SmartQueryExecute") . '</a>';
             print '</div>';
         } else {
-            $validation = validateSelectOnly($sqlToExecute);
-            if (!$validation['valid']) {
-                print '<div class="error">' . $langs->trans("SmartQueryInvalidSQL") . '</div>';
+            $sqlService = new \Dalfred\Service\ReadOnlySqlService($db, (int) $user->id, 'smartquery');
+            $startTime = microtime(true);
+            $execResult = $sqlService->run($sqlToExecute, 20);
+            $execTime = round((microtime(true) - $startTime) * 1000);
+
+            if (empty($execResult['success']) && ($execResult['code'] ?? '') !== 'SQL_EXECUTION_ERROR') {
+                print '<div class="error">' . $langs->trans("SmartQueryInvalidSQL") . ' ' . dol_escape_htmltag((string) ($execResult['error'] ?? '')) . '</div>';
             } else {
-                // Add test LIMIT
-                if (!preg_match('/\bLIMIT\b/i', $sqlToExecute)) {
-                    $sqlToExecute .= ' LIMIT 20';
-                }
-
-                $startTime = microtime(true);
-                $resql_exec = $db->query($sqlToExecute);
-                $execTime = round((microtime(true) - $startTime) * 1000);
-
-                if (!$resql_exec) {
-                    print '<div class="error">' . $langs->trans("SmartQueryExecutionError") . ' : ' . dol_escape_htmltag($db->lasterror()) . '</div>';
+                if (empty($execResult['success'])) {
+                    print '<div class="error">' . $langs->trans("SmartQueryExecutionError") . ' : ' . dol_escape_htmltag((string) ($execResult['error'] ?? '')) . '</div>';
                 } else {
-                    $numResults = $db->num_rows($resql_exec);
+                    $resultRows = $execResult['rows'];
+                    $numResults = count($resultRows);
                     print '<div class="opacitymedium" style="margin-bottom: 8px;">';
                     print $langs->trans("SmartQueryResultCount", $numResults, $execTime);
                     if (!preg_match('/\bLIMIT\b/i', $query->sql_query)) {
@@ -654,10 +644,7 @@ if ((empty($action) || in_array($action, ['testquery', 'delete'])) && $id > 0 &&
                     print '</div>';
 
                     if ($numResults > 0) {
-                        $firstRow = $db->fetch_array($resql_exec);
-                        $columns = array_filter(array_keys($firstRow), function ($key) {
-                            return !is_numeric($key);
-                        });
+                        $columns = $execResult['columns'];
 
                         print '<div class="div-table-responsive">';
                         print '<table class="noborder centpercent">';
@@ -668,16 +655,8 @@ if ((empty($action) || in_array($action, ['testquery', 'delete'])) && $id > 0 &&
                         }
                         print '</tr>';
 
-                        $rowNum = 1;
-                        print '<tr class="oddeven">';
-                        print '<td class="center opacitymedium">' . $rowNum . '</td>';
-                        foreach ($columns as $col) {
-                            $val = $firstRow[$col] ?? '';
-                            print '<td>' . dol_escape_htmltag(dol_trunc((string) $val, 100)) . '</td>';
-                        }
-                        print '</tr>';
-
-                        while ($row = $db->fetch_array($resql_exec)) {
+                        $rowNum = 0;
+                        foreach ($resultRows as $row) {
                             $rowNum++;
                             print '<tr class="oddeven">';
                             print '<td class="center opacitymedium">' . $rowNum . '</td>';
@@ -691,8 +670,6 @@ if ((empty($action) || in_array($action, ['testquery', 'delete'])) && $id > 0 &&
                         print '</table>';
                         print '</div>';
                     }
-
-                    $db->free($resql_exec);
                 }
             }
         }

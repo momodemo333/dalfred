@@ -37,6 +37,13 @@ if (!getDolGlobalString('DALFRED_SMARTQUERY_ENABLED') || !getDolGlobalString('DA
     accessforbidden('Smart Queries is not enabled');
 }
 
+// Smart Queries run SQL: they require the same individual grant as the chat's
+// SQL tool (Setup > Toolkit permissions), not only the right to use Dalfred.
+require_once __DIR__.'/vendor/autoload.php';
+if (!(new \Dalfred\Service\ToolkitPermissionService($db, (int) $user->id, (int) $conf->entity))->canUserUseMySQLToolkit()) {
+    accessforbidden($langs->trans("SmartQuerySqlAccessRequired"));
+}
+
 // Parameters
 $action = GETPOST('action', 'aZ09');
 $id = GETPOSTINT('id');

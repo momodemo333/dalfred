@@ -37,10 +37,17 @@ if (!getDolGlobalString('DALFRED_SMARTQUERY_ENABLED') || !getDolGlobalString('DA
     die('Smart Queries is not enabled');
 }
 
+// Same individual grant as the chat's SQL tool.
+require_once dirname(__DIR__).'/vendor/autoload.php';
+if (!(new \Dalfred\Service\ToolkitPermissionService($db, (int) $user->id, (int) $conf->entity))->canUserUseMySQLToolkit()) {
+    http_response_code(403);
+    die('SQL access is not granted to this user');
+}
+
 $id = GETPOSTINT('id');
-$result_limit = GETPOSTINT('result_limit') ? GETPOSTINT('result_limit') : 10000;
-if ($result_limit > 10000) {
-    $result_limit = 10000;
+$result_limit = GETPOSTINT('result_limit') ? GETPOSTINT('result_limit') : 5000;
+if ($result_limit > 5000) {
+    $result_limit = 5000;
 }
 
 if ($id <= 0) {
@@ -92,30 +99,14 @@ if (preg_match('/\{\{[a-zA-Z0-9_]+\}\}/', $sqlToExecute)) {
     die('Missing required parameters');
 }
 
-// Validate SQL
-$dangerousKeywords = ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'TRUNCATE', 'GRANT', 'REVOKE', 'EXEC', 'EXECUTE', 'INTO OUTFILE', 'INTO DUMPFILE', 'LOAD_FILE', 'UNION', 'SLEEP', 'BENCHMARK', 'CALL', 'PROCEDURE'];
-$normalized = strtoupper(trim($sqlToExecute));
-if (strpos($normalized, 'SELECT') !== 0) {
-    http_response_code(400);
-    die('Invalid SQL: must start with SELECT');
-}
-foreach ($dangerousKeywords as $keyword) {
-    if (preg_match('/\b' . $keyword . '\b/i', $sqlToExecute)) {
-        http_response_code(400);
-        die('Invalid SQL: contains dangerous keyword');
-    }
-}
-
-// Add LIMIT if not present
-if (!preg_match('/\bLIMIT\b/i', $sqlToExecute)) {
-    $sqlToExecute .= ' LIMIT ' . (int)$result_limit;
-}
-
-$resql_exec = $db->query($sqlToExecute);
-if (!$resql_exec) {
-    dol_syslog("SmartQuery export error for id=$id: " . $db->lasterror(), LOG_ERR);
-    http_response_code(500);
-    die('Query execution failed');
+// Validate and run on the read-only gateway (one statement, READ ONLY
+// transaction, credential columns refused). The row cap is applied there.
+$sqlService = new \Dalfred\Service\ReadOnlySqlService($db, (int) $user->id, 'export');
+$exportResult = $sqlService->run($sqlToExecute, min($result_limit, \Dalfred\Service\ReadOnlySqlService::HARD_MAX_ROWS), 64 * 1024 * 1024);
+if (empty($exportResult['success'])) {
+    dol_syslog("SmartQuery export refused or failed for id=$id: " . ($exportResult['code'] ?? ''), LOG_WARNING);
+    http_response_code(($exportResult['code'] ?? '') === 'SQL_EXECUTION_ERROR' ? 500 : 400);
+    die('Query refused or failed: ' . dol_escape_htmltag((string) ($exportResult['error'] ?? '')));
 }
 
 // Update execution stats
@@ -140,9 +131,6 @@ echo "\xEF\xBB\xBF";
 
 $output = fopen('php://output', 'w');
 
-$numResults = $db->num_rows($resql_exec);
-$headerWritten = false;
-
 // Sanitize cell values to prevent CSV formula injection
 function sanitizeCsvValue($value)
 {
@@ -152,24 +140,15 @@ function sanitizeCsvValue($value)
     return $value;
 }
 
-if ($numResults > 0) {
-    while ($row = $db->fetch_array($resql_exec)) {
-        // Filter numeric keys
-        $assocRow = [];
-        foreach ($row as $key => $value) {
-            if (!is_numeric($key)) {
-                $assocRow[$key] = $value;
-            }
-        }
-
-        // Write header on first row
-        if (!$headerWritten) {
-            fputcsv($output, array_keys($assocRow), ';');
-            $headerWritten = true;
-        }
-
-        fputcsv($output, array_map('sanitizeCsvValue', array_values($assocRow)), ';');
+$headerWritten = false;
+foreach ($exportResult['rows'] as $assocRow) {
+    // Write header on first row
+    if (!$headerWritten) {
+        fputcsv($output, array_keys($assocRow), ';');
+        $headerWritten = true;
     }
+
+    fputcsv($output, array_map('sanitizeCsvValue', array_values($assocRow)), ';');
 }
 
 fclose($output);

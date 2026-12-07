@@ -36,12 +36,19 @@ if (!getDolGlobalString('DALFRED_SMARTQUERY_ENABLED') || !getDolGlobalString('DA
     accessforbidden('Smart Queries is not enabled');
 }
 
+// Smart Queries run SQL: they require the same individual grant as the chat's
+// SQL tool (Setup > Toolkit permissions), not only the right to use Dalfred.
+require_once __DIR__.'/vendor/autoload.php';
+if (!(new \Dalfred\Service\ToolkitPermissionService($db, (int) $user->id, (int) $conf->entity))->canUserUseMySQLToolkit()) {
+    accessforbidden($langs->trans("SmartQuerySqlAccessRequired"));
+}
+
 // Parameters
 $id = GETPOSTINT('id');
 $action = GETPOST('action', 'aZ09');
 $result_limit = GETPOSTINT('result_limit') ? GETPOSTINT('result_limit') : 200;
-if ($result_limit > 10000) {
-    $result_limit = 10000;
+if ($result_limit > 5000) {
+    $result_limit = 5000;
 }
 
 if ($id <= 0) {
@@ -91,24 +98,6 @@ if ($needsParams) {
         }
         $paramValues[$paramName] = $value ?? '';
     }
-}
-
-// SQL validation
-$dangerousKeywords = ['INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'TRUNCATE', 'GRANT', 'REVOKE', 'EXEC', 'EXECUTE', 'INTO OUTFILE', 'INTO DUMPFILE', 'LOAD_FILE', 'UNION', 'SLEEP', 'BENCHMARK', 'CALL', 'PROCEDURE'];
-
-function validateSelectOnly(string $sql): bool
-{
-    global $dangerousKeywords;
-    $normalized = strtoupper(trim($sql));
-    if (strpos($normalized, 'SELECT') !== 0) {
-        return false;
-    }
-    foreach ($dangerousKeywords as $keyword) {
-        if (preg_match('/\b' . $keyword . '\b/i', $sql)) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /*
@@ -180,7 +169,7 @@ if ($needsParams && (!$paramsProvided || $action != 'execute')) {
     }
 
     print '<tr class="oddeven"><td>' . $langs->trans("SmartQueryResultLimit") . '</td>';
-    print '<td><input type="number" name="result_limit" value="' . (int)$result_limit . '" min="1" max="10000" class="flat width100"></td></tr>';
+    print '<td><input type="number" name="result_limit" value="' . (int)$result_limit . '" min="1" max="5000" class="flat width100"></td></tr>';
 
     print '</table>';
     print '<div class="center" style="padding: 10px;">';
@@ -202,24 +191,24 @@ if ($action == 'execute' && ($paramsProvided || !$needsParams)) {
         }
     }
 
-    // Validate SQL
-    if (!validateSelectOnly($sqlToExecute)) {
-        print '<div class="error">' . $langs->trans("SmartQueryInvalidSQL") . '</div>';
-    } else {
-        // Add LIMIT if not present
-        if (!preg_match('/\bLIMIT\b/i', $sqlToExecute)) {
-            $sqlToExecute .= ' LIMIT ' . (int)$result_limit;
-        }
+    // Validate and run on the read-only gateway (one statement, READ ONLY
+    // transaction, credential columns refused). The row cap is applied there.
+    $sqlService = new \Dalfred\Service\ReadOnlySqlService($db, (int) $user->id, 'smartquery');
+    $startTime = microtime(true);
+    $execResult = $sqlService->run($sqlToExecute, min($result_limit, \Dalfred\Service\ReadOnlySqlService::HARD_MAX_ROWS), 16 * 1024 * 1024);
+    $execTime = round((microtime(true) - $startTime) * 1000);
 
-        $startTime = microtime(true);
-        $resql_exec = $db->query($sqlToExecute);
-        $execTime = round((microtime(true) - $startTime) * 1000);
-
-        if (!$resql_exec) {
-            dol_syslog("SmartQuery execution error for id=$id: " . $db->lasterror(), LOG_ERR);
+    if (empty($execResult['success'])) {
+        if (($execResult['code'] ?? '') === 'SQL_EXECUTION_ERROR') {
+            dol_syslog("SmartQuery execution error for id=$id", LOG_ERR);
             print '<div class="error">' . $langs->trans("SmartQueryExecutionError") . '</div>';
         } else {
-            $numResults = $db->num_rows($resql_exec);
+            print '<div class="error">' . $langs->trans("SmartQueryInvalidSQL") . ' ' . dol_escape_htmltag((string) ($execResult['error'] ?? '')) . '</div>';
+        }
+    } else {
+        {
+            $resultRows = $execResult['rows'];
+            $numResults = count($resultRows);
 
             // Update execution stats
             $sql_update = "UPDATE " . MAIN_DB_PREFIX . "dalfred_smart_queries SET";
@@ -247,13 +236,7 @@ if ($action == 'execute' && ($paramsProvided || !$needsParams)) {
             print '</div>';
 
             if ($numResults > 0) {
-                // Get column names from first row
-                $firstRow = $db->fetch_array($resql_exec);
-                $columns = array_keys($firstRow);
-                // Filter out numeric indices
-                $columns = array_filter($columns, function ($key) {
-                    return !is_numeric($key);
-                });
+                $columns = $execResult['columns'];
 
                 print '<div class="div-table-responsive">';
                 print '<table class="noborder centpercent">';
@@ -266,18 +249,8 @@ if ($action == 'execute' && ($paramsProvided || !$needsParams)) {
                 }
                 print '</tr>';
 
-                // First row
-                $rowNum = 1;
-                print '<tr class="oddeven">';
-                print '<td class="center opacitymedium">' . $rowNum . '</td>';
-                foreach ($columns as $col) {
-                    $val = $firstRow[$col] ?? '';
-                    print '<td>' . dol_escape_htmltag(dol_trunc((string)$val, 150)) . '</td>';
-                }
-                print '</tr>';
-
-                // Remaining rows
-                while ($row = $db->fetch_array($resql_exec)) {
+                $rowNum = 0;
+                foreach ($resultRows as $row) {
                     $rowNum++;
                     print '<tr class="oddeven">';
                     print '<td class="center opacitymedium">' . $rowNum . '</td>';
@@ -293,8 +266,9 @@ if ($action == 'execute' && ($paramsProvided || !$needsParams)) {
             } else {
                 print '<div class="opacitymedium">' . $langs->trans("SmartQueryNoResults") . '</div>';
             }
-
-            $db->free($resql_exec);
+            if (!empty($execResult['truncated'])) {
+                print '<div class="opacitymedium">' . $langs->trans("SmartQueryResultsTruncated") . '</div>';
+            }
         }
     }
 }

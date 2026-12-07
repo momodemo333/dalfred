@@ -342,6 +342,10 @@ print '<br>';
 
 print '<div class="warning" style="padding: 15px; margin: 10px 0; border: 2px solid #ff6b6b; background-color: #ffe0e0; border-radius: 5px;">';
 print '<p><strong>'.$langs->trans("Warning").':</strong> '.$langs->trans("MySQLToolkitWarning").'</p>';
+print '<p>'.$langs->trans("MySQLToolkitScopeWarning").'</p>';
+if (isModEnabled('multicompany')) {
+    print '<p><strong>'.$langs->trans("MySQLToolkitMulticompanyWarning").'</strong></p>';
+}
 print '</div>';
 
 print '<div class="div-table-responsive-no-min">';

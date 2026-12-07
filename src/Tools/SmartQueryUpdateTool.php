@@ -167,24 +167,8 @@ class SmartQueryUpdateTool extends Tool
 
     protected function validateSQL(string $sql): array
     {
-        $trimmed = trim($sql);
-
-        if (!preg_match('/^\s*SELECT\b/i', $trimmed)) {
-            return ['valid' => false, 'error' => 'Seules les requêtes SELECT sont autorisées.'];
-        }
-
-        $forbidden = [
-            'INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'TRUNCATE',
-            'GRANT', 'REVOKE', 'EXEC\b', 'EXECUTE', 'INTO\s+OUTFILE', 'INTO\s+DUMPFILE',
-            'LOAD_FILE', 'BENCHMARK', 'SLEEP', 'UNION', 'CALL', 'PROCEDURE',
-        ];
-
-        foreach ($forbidden as $keyword) {
-            if (preg_match('/\b' . $keyword . '\b/i', $trimmed)) {
-                return ['valid' => false, 'error' => "Mot-clé interdit : {$keyword}"];
-            }
-        }
-
-        return ['valid' => true];
+        // Same validator as the execution path: one read-only statement,
+        // credential columns and tables refused.
+        return (new \Dalfred\Service\ReadOnlySqlService($this->db, (int) $this->userId, 'smartquery'))->check($sql);
     }
 }

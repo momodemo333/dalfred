@@ -44,7 +44,7 @@ class SmartQueryExecuteTool extends Tool
             ToolProperty::make(
                 name: 'limit',
                 type: PropertyType::INTEGER,
-                description: 'Nombre max de lignes (défaut: 50, max: 10000)',
+                description: 'Nombre max de lignes (défaut: 50, max: 5000)',
                 required: false,
             ),
         ];
@@ -52,7 +52,7 @@ class SmartQueryExecuteTool extends Tool
 
     public function __invoke(int $query_id, ?string $parameters = null, ?int $limit = null): string
     {
-        $limit = min($limit ?? 50, 10000);
+        $limit = min($limit ?? 50, 5000);
 
         // Fetch the query
         $sql = "SELECT rowid, fk_user, title, sql_query, parameters, scope"
@@ -101,58 +101,24 @@ class SmartQueryExecuteTool extends Tool
             ], JSON_UNESCAPED_UNICODE);
         }
 
-        // Re-validate SQL after substitution
-        $validation = $this->validateSQL($sqlQuery);
-        if (!$validation['valid']) {
-            return json_encode([
-                'success' => false,
-                'error' => $validation['error'],
-            ], JSON_UNESCAPED_UNICODE);
-        }
-
-        // Add LIMIT if not already present
-        if (!preg_match('/\bLIMIT\b/i', $sqlQuery)) {
-            $sqlQuery .= " LIMIT " . (int) $limit;
-        }
-
-        // Execute with timeout
+        // Validate (after substitution) and run on the read-only gateway.
+        $limit = max(1, min($limit, \Dalfred\Service\ReadOnlySqlService::HARD_MAX_ROWS));
         $startTime = microtime(true);
-        $resql = $this->db->query($sqlQuery);
+        $outcome = (new \Dalfred\Service\ReadOnlySqlService($this->db, (int) $this->userId, 'smartquery'))
+            ->run($sqlQuery, $limit);
         $executionTime = round(microtime(true) - $startTime, 3);
 
-        if (!$resql) {
-            dol_syslog("SmartQuery execute error for id=$query_id: " . $this->db->lasterror(), LOG_ERR);
+        if (empty($outcome['success'])) {
+            dol_syslog("SmartQuery execute refused or failed for id=$query_id: " . ($outcome['code'] ?? ''), LOG_WARNING);
             return json_encode([
                 'success' => false,
-                'error' => 'Erreur lors de l\'exécution de la requête. Vérifie la syntaxe SQL.',
+                'error' => 'Requête refusée ou en erreur : ' . ($outcome['error'] ?? ''),
             ], JSON_UNESCAPED_UNICODE);
         }
 
-        $rows = [];
-        $columns = [];
-        $rowCount = 0;
-
-        while ($row = $this->db->fetch_array($resql)) {
-            if (empty($columns)) {
-                $columns = array_keys($row);
-                // Filter numeric keys (keep only named columns)
-                $columns = array_filter($columns, function ($k) {
-                    return !is_int($k);
-                });
-            }
-
-            $cleanRow = [];
-            foreach ($columns as $col) {
-                $cleanRow[$col] = $row[$col];
-            }
-            $rows[] = $cleanRow;
-            $rowCount++;
-
-            // Safety limit
-            if ($rowCount >= $limit) {
-                break;
-            }
-        }
+        $rows = $outcome['rows'];
+        $columns = $outcome['columns'];
+        $rowCount = $outcome['row_count'];
 
         // Update execution stats
         $this->db->query(
@@ -162,7 +128,7 @@ class SmartQueryExecuteTool extends Tool
         );
 
         // Format result
-        $totalRows = $this->db->num_rows($resql);
+        $totalRows = $rowCount;
         $result = [
             'success' => true,
             'query_title' => $queryObj->title,
@@ -197,24 +163,8 @@ class SmartQueryExecuteTool extends Tool
 
     protected function validateSQL(string $sql): array
     {
-        $trimmed = trim($sql);
-
-        if (!preg_match('/^\s*SELECT\b/i', $trimmed)) {
-            return ['valid' => false, 'error' => 'Seules les requêtes SELECT sont autorisées.'];
-        }
-
-        $forbidden = [
-            'INSERT', 'UPDATE', 'DELETE', 'DROP', 'ALTER', 'CREATE', 'TRUNCATE',
-            'GRANT', 'REVOKE', 'EXEC\b', 'EXECUTE', 'INTO\s+OUTFILE', 'INTO\s+DUMPFILE',
-            'LOAD_FILE', 'BENCHMARK', 'SLEEP', 'UNION', 'CALL', 'PROCEDURE',
-        ];
-
-        foreach ($forbidden as $keyword) {
-            if (preg_match('/\b' . $keyword . '\b/i', $trimmed)) {
-                return ['valid' => false, 'error' => "Mot-clé interdit : {$keyword}"];
-            }
-        }
-
-        return ['valid' => true];
+        // Same validator as the execution path: one read-only statement,
+        // credential columns and tables refused.
+        return (new \Dalfred\Service\ReadOnlySqlService($this->db, (int) $this->userId, 'smartquery'))->check($sql);
     }
 }

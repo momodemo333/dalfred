@@ -23,12 +23,16 @@ class SafeMySQLToolkit extends AbstractToolkit
      * @param bool $enableSchema   Include SafeMySQLSchemaTool (DESCRIBE / SHOW CREATE).
      * @param bool $enableSelect   Include SafeMySQLSelectTool (SELECT ... FROM ...).
      * @param bool $enableWrite    Include SafeMySQLWriteTool (INSERT/UPDATE/DELETE).
+     * @param \DoliDB|null $db    Dolibarr handler, required by the SELECT tool.
+     * @param int  $userId         Dolibarr user the SELECT tool runs for.
      */
     public function __construct(
         protected PDO $pdo,
         protected bool $enableSchema = true,
         protected bool $enableSelect = true,
-        protected bool $enableWrite = true
+        protected bool $enableWrite = true,
+        protected $db = null,
+        protected int $userId = 0
     ) {
     }
 
@@ -45,8 +49,11 @@ class SafeMySQLToolkit extends AbstractToolkit
         if ($this->enableSchema) {
             $tools[] = SafeMySQLSchemaTool::make($this->pdo);
         }
-        if ($this->enableSelect) {
-            $tools[] = SafeMySQLSelectTool::make($this->pdo);
+        // The SELECT tool does not use the PDO handle: it runs on the
+        // read-only gateway (see SafeMySQLSelectTool). Without a Dolibarr
+        // handler and a user it is simply not offered.
+        if ($this->enableSelect && $this->db !== null && $this->userId > 0) {
+            $tools[] = new SafeMySQLSelectTool($this->db, $this->userId);
         }
         if ($this->enableWrite) {
             $tools[] = SafeMySQLWriteTool::make($this->pdo);
