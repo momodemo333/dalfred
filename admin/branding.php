@@ -69,7 +69,7 @@ if ($action === 'save' && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     // Extra SVG safety: forbid embedded scripts.
                     if ($mime === 'image/svg+xml') {
                         $content = (string) file_get_contents($uploaded['tmp_name']);
-                        if (preg_match('/<script\b/i', $content)) {
+                        if (!dalfred_svg_is_passive($content)) {
                             setEventMessages($langs->trans('DalfredBrandLogoBadContent'), null, 'errors');
                             $mime = null; // skip persist
                         }

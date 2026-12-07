@@ -1,5 +1,79 @@
 # Changelog
 
+## [2.36.0] - 2026-12-07
+
+Security release. Updating is recommended for every installation; it matters
+most where the SQL toolkit is granted to non-administrators, where Smart
+Queries are enabled, or where external MCP access is on.
+
+### Security
+- **The chat's SQL tool and the Smart Queries now run through the read-only
+  engine of the MCP SQL access**, instead of a keyword filter: one statement
+  per call, checked as it will be executed, inside a read-only transaction on
+  a session of its own, with a time limit and a row cap. Credential columns
+  and tables (passwords, API keys, tokens, sessions, the configuration table)
+  cannot be read. The database connection used for the conversation history
+  no longer accepts several statements in one call.
+- **Smart Queries require the SQL access** an administrator grants per user
+  (Setup > Permissions): list, card, result, CSV export and the chat tools.
+  Saved queries are validated again each time they run.
+- **Write actions wait for the user's confirmation.** When the assistant
+  wants to create, modify, delete, validate or send something in Dolibarr,
+  nothing is executed: the chat shows the exact action and a Confirm / Refuse
+  choice. The confirmation is checked on the server, for that action and those
+  arguments only, once. `DALFRED_WRITE_CONFIRMATION = 0` turns it off.
+- **External images are no longer displayed in answers**; they are replaced by
+  their description. Text read by the assistant (third-party names, notes,
+  documents, memory, shared commands) is declared as data, not instructions,
+  in its system prompt.
+- **A shared memory entry or command can only be edited or deleted by its
+  author or an administrator**, in the chat and on the Memory page.
+- **Sending a message, closing, deleting, archiving or reopening a
+  conversation needs the session's anti-CSRF token**, in a POST for the chat
+  endpoints. A conversation identifier is only accepted when the conversation
+  belongs to the caller. New conversation identifiers are random.
+- Conversation titles are escaped in the conversation list.
+- **OAuth (external MCP access)**: the consent screen shows the host that will
+  receive the authorization, warns when it is not a known AI assistant and
+  when the application registered recently. New clients can only register a
+  redirect address on claude.ai, claude.com, chatgpt.com, chat.openai.com or
+  the local machine; other hosts are added in Setup > External MCP access
+  (clients already registered keep working). Consent requires the right to use
+  Dalfred and no longer creates a REST API key for a user who may not have
+  one. Registrations are also limited per IP address.
+- Revoking an access and the Authorization self-test (Setup > External MCP
+  access) check the anti-CSRF token.
+- **Embedded MCP runtime 2.9.0**: downloading a document to a path on the
+  server is refused, REST calls only accept relative endpoints and same-host
+  redirects, more statements and columns are refused by the SQL validator,
+  mcp/sdk 0.7.1.
+- Uploaded SVG logos are refused when they contain anything but a passive
+  picture, and the logo is served with a restrictive Content-Security-Policy.
+- The `generated_files` REST endpoints require the right to use Dalfred and
+  apply a per-user quota (200 files, 100 MiB; `DALFRED_FILE_GEN_MAX_FILES`,
+  `DALFRED_FILE_GEN_MAX_TOTAL_SIZE`).
+- The external MCP endpoint no longer returns internal error details to the
+  client (they stay in the Dolibarr log). Passing the API key in the URL
+  (`?DOLAPIKEY=`) still works but is discouraged: prefer OAuth or the
+  Authorization header.
+- Guzzle 7.17 (CVE-2026-67339, -67353, -67354, -67355, -69245, -69246).
+
+### Changed
+- The chat's SQL tool returns at most 200 rows per call (5000 for Smart Query
+  results and exports) and refuses `SHOW` / `DESCRIBE`; the schema tool is
+  unchanged. A Smart Query that reads a credential column, or holds more than
+  one statement, no longer runs.
+- Setup > Permissions states that SQL access is not filtered by Dolibarr
+  permissions nor, with Multicompany, by entity.
+
+### Upgrade notes
+- The database is updated automatically on the first page load (new table
+  `llx_dalfred_pending_action`, column `registration_ip`).
+- Users must reload the page once (Ctrl+F5) so the browser picks up the new
+  chat scripts; an older cached script gets "security token missing".
+- An AI client other than Claude or ChatGPT that registers by OAuth after the
+  update needs its redirect host added in Setup > External MCP access.
+
 ## [2.35.3] - 2026-11-30
 
 ### Changed

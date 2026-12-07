@@ -24,10 +24,18 @@ class GeneratedFilesService
 
     public const MAX_FILENAME_LEN = 100;
 
+    /** Per-user quota: how many generated files a user may keep. */
+    public const DEFAULT_MAX_FILES = 200;
+
+    /** Per-user quota: total size of a user's generated files (100 MiB). */
+    public const DEFAULT_MAX_TOTAL_BYTES = 104857600;
+
     public function __construct(
         private string $dataRoot,        // e.g. DOL_DATA_ROOT
         private int $maxSizeBytes,
-        private string $downloadUrl = '' // full URL to download.php, resolved by the caller via dol_buildpath('/dalfred/download.php', 1). Empty = legacy '/custom/dalfred/download.php' fallback (broken on hosts with case-sensitive Custom/ dir or sub-path installs without DOL_URL_ROOT prefix)
+        private string $downloadUrl = '', // full URL to download.php, resolved by the caller via dol_buildpath('/dalfred/download.php', 1). Empty = legacy '/custom/dalfred/download.php' fallback (broken on hosts with case-sensitive Custom/ dir or sub-path installs without DOL_URL_ROOT prefix)
+        private int $maxFilesPerUser = self::DEFAULT_MAX_FILES,   // 0 = no limit
+        private int $maxTotalBytesPerUser = self::DEFAULT_MAX_TOTAL_BYTES // 0 = no limit
     ) {}
 
     public function userDir(int $userId): string
@@ -57,6 +65,17 @@ class GeneratedFilesService
         $safeName = $this->sanitizeFilename($filename, $format);
         if ($safeName === '') {
             throw new \RuntimeException('InvalidFilename');
+        }
+
+        // Per-user quota: the files stay until their owner deletes them, so
+        // without a ceiling one account could fill the disk.
+        if ($this->maxFilesPerUser > 0 || $this->maxTotalBytesPerUser > 0) {
+            $existing = $this->listForUser($userId);
+            $used = array_sum(array_column($existing, 'size'));
+            if (($this->maxFilesPerUser > 0 && count($existing) >= $this->maxFilesPerUser)
+                || ($this->maxTotalBytesPerUser > 0 && $used + strlen($content) > $this->maxTotalBytesPerUser)) {
+                throw new \RuntimeException('QuotaExceeded');
+            }
         }
 
         $dir = $this->userDir($userId);

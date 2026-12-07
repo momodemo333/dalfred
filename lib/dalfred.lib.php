@@ -164,6 +164,13 @@ function dalfred_js_translations($langs, string $agentName): array
         'copied' => $langs->transnoentities('Copied'),
         'copyFailed' => $langs->transnoentities('CopyFailed'),
         'commandShared' => $langs->transnoentities('ChatCommandShared'),
+        'externalImageBlocked' => $langs->transnoentities('ChatExternalImageBlocked'),
+        'pendingActionsTitle' => $langs->transnoentities('ChatPendingActionsTitle'),
+        'pendingActionsIntro' => $langs->transnoentities('ChatPendingActionsIntro'),
+        'pendingActionsConfirm' => $langs->transnoentities('ChatPendingActionsConfirm'),
+        'pendingActionsRefuse' => $langs->transnoentities('ChatPendingActionsRefuse'),
+        'pendingActionsConfirmed' => $langs->transnoentities('ChatPendingActionsConfirmed'),
+        'pendingActionsRefused' => $langs->transnoentities('ChatPendingActionsRefused'),
     );
 }
 
@@ -252,3 +259,87 @@ function dalfred_store_user_api_key($db, $userId, $apiKey, $actorId, $entity, &$
 
     return 1;
 }
+
+/**
+ * Anti-CSRF token the chat's JavaScript sends back with every state-changing
+ * request. The AJAX endpoints do not renew the token (NOTOKENRENEWAL), so the
+ * value to send is the session's current one.
+ *
+ * @return string
+ */
+function dalfred_csrf_token()
+{
+    $token = function_exists('currentToken') ? (string) currentToken() : '';
+
+    return $token !== '' ? $token : (string) newToken();
+}
+
+/**
+ * Is this request a POST carrying the session's anti-CSRF token?
+ *
+ * Checked by the module itself, in addition to main.inc.php, so the answer does
+ * not depend on MAIN_SECURITY_CSRF_WITH_TOKEN or $dolibarr_nocsrfcheck.
+ *
+ * @param  bool $requirePost Refuse anything but a POST
+ * @return bool
+ */
+function dalfred_check_token($requirePost = true)
+{
+    if ($requirePost && (empty($_SERVER['REQUEST_METHOD']) || $_SERVER['REQUEST_METHOD'] !== 'POST')) {
+        return false;
+    }
+    $sent = (string) GETPOST('token', 'alpha');
+    if ($sent === '' || $sent === 'notrequired') {
+        return false;
+    }
+    $candidates = array(function_exists('currentToken') ? (string) currentToken() : '', (string) newToken());
+    foreach ($candidates as $expected) {
+        if ($expected !== '' && hash_equals($expected, $sent)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
+ * Is this SVG a passive picture? Refuses anything that can run code or pull
+ * an outside resource: script-like elements, event handler attributes,
+ * javascript:/data: links, external references, entity declarations.
+ *
+ * The check is deliberately strict (a refused logo can be exported again as
+ * PNG); the serving endpoint adds a Content-Security-Policy on top of it.
+ *
+ * @param string $content Raw SVG file content
+ * @return bool
+ */
+function dalfred_svg_is_passive(string $content): bool
+{
+    if ($content === '' || stripos($content, '<svg') === false) {
+        return false;
+    }
+    // Entity declarations can hide any of the patterns below.
+    if (preg_match('/<!(DOCTYPE|ENTITY)\b/i', $content)) {
+        return false;
+    }
+    $normalized = html_entity_decode($content, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $normalized = (string) preg_replace('/[\x00-\x20]+/', ' ', $normalized);
+
+    $forbidden = array(
+        '/<\s*(script|foreignObject|iframe|embed|object|handler|listener|set|animate\w*|use|image|audio|video|link|meta|style)\b/i',
+        '/[\s"\'\/]on[a-z]+\s*=/i',
+        '/(java|vb|live)\s*script\s*:/i',
+        '/\b(href|src)\s*=\s*["\']?\s*(?!#)[^"\'\s>]/i',
+        '/url\s*\(\s*["\']?\s*(?!#)[^)]/i',
+        '/@import/i',
+        '/<\?xml-stylesheet/i',
+    );
+    foreach ($forbidden as $pattern) {
+        if (preg_match($pattern, $normalized)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+

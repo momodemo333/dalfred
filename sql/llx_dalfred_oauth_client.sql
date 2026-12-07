@@ -7,6 +7,7 @@ CREATE TABLE llx_dalfred_oauth_client(
 	redirect_uris text NOT NULL,
 	token_endpoint_auth_method varchar(32) DEFAULT 'none',
 	entity integer DEFAULT 1 NOT NULL,
+	registration_ip varchar(64) NULL,
 	datec datetime NOT NULL,
 	tms timestamp DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=innodb;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Dalfred\Tools;
 
+use Dalfred\Service\WriteConfirmationService;
 use NeuronAI\Tools\Tool;
 use NeuronAI\Tools\ToolInterface;
 
@@ -35,11 +36,13 @@ class SafeToolWrapper extends Tool
 
     private ToolInterface $inner;
     private ToolCallHistory $history;
+    private ?WriteConfirmationService $confirmation;
 
-    private function __construct(ToolInterface $inner, ToolCallHistory $history)
+    private function __construct(ToolInterface $inner, ToolCallHistory $history, ?WriteConfirmationService $confirmation = null)
     {
         $this->inner = $inner;
         $this->history = $history;
+        $this->confirmation = $confirmation;
 
         parent::__construct(
             name: $inner->getName(),
@@ -81,12 +84,12 @@ class SafeToolWrapper extends Tool
      * The returned value is a ToolInterface and can be passed to
      * NeuronAI's withTools() exactly like the original.
      */
-    public static function wrap(ToolInterface $tool, ToolCallHistory $history): ToolInterface
+    public static function wrap(ToolInterface $tool, ToolCallHistory $history, ?WriteConfirmationService $confirmation = null): ToolInterface
     {
         if ($tool instanceof self) {
             return $tool;
         }
-        return new self($tool, $history);
+        return new self($tool, $history, $confirmation);
     }
 
     /**
@@ -200,6 +203,22 @@ class SafeToolWrapper extends Tool
         // call short-circuited via getResult() which returned null because
         // setResult had never run, raising TypeError.
         $inputs = $args;
+
+        // A tool that changes data runs only once the user confirmed this
+        // very call (same tool, same arguments) in the interface. Checked
+        // before anything else, and failing closed: an error while checking
+        // is a refusal, never an execution.
+        if ($this->confirmation !== null && $this->confirmation->requiresConfirmation($name)) {
+            try {
+                $refusal = $this->confirmation->authorize($name, $inputs);
+            } catch (\Throwable $e) {
+                $refusal = '{"success":false,"status":"confirmation_required","executed":false,"message":"The action could not be checked for confirmation and was not executed."}';
+            }
+            if ($refusal !== null) {
+                return $refusal;
+            }
+        }
+
         $hash = ToolCallHistory::hashInputs($name, $inputs);
 
         $existing = $this->history->countConsecutiveOccurrences($hash);

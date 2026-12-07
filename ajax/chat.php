@@ -24,7 +24,6 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 
 // IMPORTANT: Define constants BEFORE including any Dolibarr files
-if (!defined('NOCSRFCHECK')) define('NOCSRFCHECK', '1');
 if (!defined('NOTOKENRENEWAL')) define('NOTOKENRENEWAL', '1');
 if (!defined('NOSCANPHPSELFFORINJECTION')) define('NOSCANPHPSELFFORINJECTION', 1);
 if (!defined('NOSCANGETFORINJECTION')) define('NOSCANGETFORINJECTION', 1);
@@ -61,6 +60,7 @@ use Dalfred\Service\CommandResolver;
 use Dalfred\Service\ConfigService;
 use Dalfred\Service\FileAttachmentService;
 use Dalfred\Service\ThreadService;
+use Dalfred\Service\WriteConfirmationService;
 
 // Initialize response array
 $response = [
@@ -87,6 +87,16 @@ if (!isModEnabled('dalfred')) {
 if (!$user->hasRight('dalfred', 'use')) {
     http_response_code(403);
     $response['error'] = $langs->transnoentities('ChatErrorNotAllowed');
+    die(json_encode($response));
+}
+
+// Sending a message makes the agent act with the user's tools: it is accepted
+// only as a POST carrying the session's anti-CSRF token.
+require_once dol_buildpath('/dalfred/lib/dalfred.lib.php');
+if (!dalfred_check_token()) {
+    // 200 on purpose: the chat UI displays the JSON error it receives.
+    $response['error'] = $langs->transnoentities('ChatErrorInvalidToken');
+    $response['status'] = 'invalid_token';
     die(json_encode($response));
 }
 
@@ -146,6 +156,16 @@ function dalfred_expand_command(string $message, \DoliDB $db, \User $user, \Conf
         $expanded .= "\n\nArguments fournis : " . $parsed['args'];
     }
     return $expanded;
+}
+
+// A thread identifier sent by the browser is only ever accepted when the
+// thread belongs to the caller. Checked before anything is done with it:
+// attachments are stored under it, history is loaded and written through it.
+$requestedThreadId = (string) GETPOST('thread_id', 'alphanohtml');
+if ($requestedThreadId !== '' && !(new ThreadService($db, (int) $user->id, (int) $conf->entity))->threadExists($requestedThreadId)) {
+    // 200 on purpose: the chat UI reads the JSON body and starts a new conversation.
+    echo json_encode(['success' => false, 'error' => $langs->transnoentities('ChatErrorThreadNotFound'), 'status' => 'thread_not_found']);
+    exit;
 }
 
 // Get parameters — branch on Content-Type to handle multipart uploads
@@ -219,6 +239,14 @@ if (str_starts_with($contentType, 'multipart/form-data')) {
     $contextJson = GETPOST('context', 'restricthtml');
 }
 
+// "Confirm" button of a pending write action: the message is not the
+// browser's, it is rebuilt below from the calls recorded on the server.
+$confirmActions = ((int) GETPOST('confirm_actions', 'int') === 1) && $requestedThreadId !== '';
+if ($confirmActions) {
+    $message = $langs->transnoentities('ChatActionsConfirmedMessage');
+    $ingestedFiles = [];
+}
+
 // Validate message
 if (empty($message)) {
     echo json_encode(['success' => false, 'error' => 'Message vide']);
@@ -256,7 +284,9 @@ try {
         $agent->withThread($threadId);
     } else {
         $threadId = $agent->createThread(
-            substr($message, 0, 100),  // Use first 100 chars of message as title
+            // First 100 chars of the message as title, as plain text: the
+            // message can be an expanded /command whose content is not filtered.
+            dol_trunc(trim(dol_string_nohtmltag((string) $message, 1)), 100, 'right', 'UTF-8', 1),
             $context['current_page'] ?? null
         );
     }
@@ -278,6 +308,26 @@ try {
             'thread_id' => $threadId
         ]);
         exit;
+    }
+
+    // Write confirmations. A confirmation approves the calls recorded for this
+    // thread; any other message voids what was still waiting or approved, so
+    // an approval never outlives the turn it was given for.
+    $confirmation = new WriteConfirmationService($db, (int) $user->id, (int) $conf->entity);
+    if ($confirmActions) {
+        $approvedActions = $confirmation->approvePending((string) $threadId);
+        if ($approvedActions === []) {
+            echo json_encode([
+                'success' => false,
+                'error' => $langs->transnoentities('ChatErrorNoPendingAction'),
+                'status' => 'no_pending_action',
+                'thread_id' => $threadId
+            ]);
+            exit;
+        }
+        $message = WriteConfirmationService::confirmationMessage($approvedActions, $langs->transnoentities('ChatActionsConfirmedMessage'));
+    } else {
+        $confirmation->closeOpen((string) $threadId);
     }
 
     // Determine execution mode: async (fire-and-forget) or sync (fallback)
@@ -342,6 +392,7 @@ try {
             'message'           => $responseText,
             'thread_id'         => $threadId,
             'attachment_errors' => $attachmentErrors,
+            'pending_actions'   => $confirmation->listPending((string) $threadId),
         ]);
     }
 

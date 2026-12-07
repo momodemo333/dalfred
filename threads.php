@@ -43,7 +43,15 @@ $threadId = GETPOST('thread_id', 'alphanohtml');
 // Initialize ThreadService
 $threadService = new ThreadService($db, $user->id, $conf->entity);
 
-// Handle actions
+// Handle actions. The links carry the session token; it is checked here so the
+// answer does not depend on the action's name or on the instance's CSRF level.
+require_once __DIR__.'/lib/dalfred.lib.php';
+if (in_array($action, array('delete', 'archive', 'reopen'), true) && !dalfred_check_token(false)) {
+    setEventMessages($langs->trans("ChatErrorInvalidToken"), null, 'errors');
+    header('Location: ' . $_SERVER['PHP_SELF']);
+    exit;
+}
+
 if ($action === 'delete' && !empty($threadId)) {
     if ($user->hasRight('dalfred', 'threads', 'manage') || true) { // For now, allow users to delete their own threads
         $result = $threadService->deleteThread($threadId);
@@ -132,7 +140,7 @@ if (empty($threads)) {
         print '<tr class="oddeven">';
 
         // Title (clickable to open conversation)
-        $title = !empty($thread['title']) ? dol_trunc($thread['title'], 60) : '<em>' . $langs->trans("UntitledConversation") . '</em>';
+        $title = !empty($thread['title']) ? dol_escape_htmltag(dol_trunc($thread['title'], 60)) : '<em>' . $langs->trans("UntitledConversation") . '</em>';
         print '<td class="left">';
         print '<a href="' . dol_buildpath('/dalfred/chat.php', 1) . '?thread_id=' . urlencode($thread['thread_id']) . '" class="dalfred-thread-link">';
         print '<span style="margin-right: 8px;">💬</span>';
@@ -147,7 +155,7 @@ if (empty($threads)) {
         } elseif ($thread['status'] === 'archived') {
             print '<span class="badge badge-status8">' . $langs->trans("Archived") . '</span>';
         } else {
-            print '<span class="badge badge-status0">' . ucfirst($thread['status']) . '</span>';
+            print '<span class="badge badge-status0">' . dol_escape_htmltag(ucfirst((string) $thread['status'])) . '</span>';
         }
         print '</td>';
 

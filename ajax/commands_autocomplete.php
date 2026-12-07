@@ -19,7 +19,6 @@ header('Content-Type: application/json');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 
-if (!defined('NOCSRFCHECK')) define('NOCSRFCHECK', '1');
 if (!defined('NOTOKENRENEWAL')) define('NOTOKENRENEWAL', '1');
 if (!defined('NOSCANPHPSELFFORINJECTION')) define('NOSCANPHPSELFFORINJECTION', 1);
 if (!defined('NOSCANGETFORINJECTION')) define('NOSCANGETFORINJECTION', 1);

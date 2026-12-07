@@ -33,6 +33,7 @@ if (!$user->hasRight('dalfred', 'use')) {
 
 // Check AI configuration via centralized ConfigService
 require_once __DIR__.'/vendor/autoload.php';
+require_once __DIR__.'/lib/dalfred.lib.php';
 $configService = new \Dalfred\Service\ConfigService($db, $conf->entity);
 if (!$configService->isApiKeyConfigured()) {
     setEventMessages($langs->trans("APIKeyNotConfigured"), null, 'errors');
@@ -231,6 +232,7 @@ print '<div class="fichecenter">';
 <script>
 // Translations for fullscreen chat
 var DALFRED_BASE_URL = <?php echo json_encode(dol_buildpath('/dalfred/', 1)); ?>;
+var DALFRED_CSRF_TOKEN = <?php echo json_encode(dalfred_csrf_token()); ?>;
 // Same table the widget hook injects on regular Dolibarr pages. Without it the
 // shared JS files (attachments, copyable blocks, commands) loaded here would
 // fall back to their hardcoded French strings whatever the user's language.
@@ -365,7 +367,7 @@ async function initFullscreenChat() {
     // If still no thread, fetch active thread from server
     if (!fullscreenThreadId) {
         try {
-            const response = await fetch(DALFRED_BASE_URL + 'ajax/thread.php?action=active&token=notrequired', {
+            const response = await fetch(DALFRED_BASE_URL + 'ajax/thread.php?action=active', {
                 method: 'GET',
                 headers: {
                     'X-Requested-With': 'XMLHttpRequest'
@@ -455,8 +457,7 @@ async function loadFullscreenHistory() {
     try {
         const params = new URLSearchParams({
             action: 'history',
-            thread_id: fullscreenThreadId,
-            token: 'notrequired'
+            thread_id: fullscreenThreadId
         });
 
         const response = await fetch(`${DALFRED_BASE_URL}ajax/thread.php?${params}`, {
@@ -485,10 +486,78 @@ async function loadFullscreenHistory() {
             if (window.dalfredRefreshTokenBadge && fullscreenThreadId) {
                 window.dalfredRefreshTokenBadge(fullscreenThreadId);
             }
+            showFullscreenPendingActions(data.pending_actions);
         }
     } catch (error) {
         console.error('Error loading history:', error);
     }
+}
+
+// Write actions the assistant asked for: nothing runs until the user clicks
+// Confirm. The click sends no text of its own; the server rebuilds the
+// confirmation from the calls it recorded.
+function showFullscreenPendingActions(actions) {
+    if (!actions || !actions.length || typeof DalfredMarkdown === 'undefined' || !DalfredMarkdown.renderPendingActions) {
+        return;
+    }
+    const container = document.getElementById('fullscreen-messages');
+    DalfredMarkdown.renderPendingActions(container, actions, {
+        onConfirm: confirmFullscreenActions,
+        onRefuse: refuseFullscreenActions
+    });
+    container.scrollTop = container.scrollHeight;
+}
+
+async function confirmFullscreenActions() {
+    if (!fullscreenThreadId) return;
+    const t = (typeof DALFRED_TRANSLATIONS !== 'undefined') ? DALFRED_TRANSLATIONS : {};
+    addFullscreenMessage('user', t.pendingActionsConfirmed || 'Confirmed.');
+    showTyping();
+    try {
+        const params = new URLSearchParams({
+            token: DALFRED_CSRF_TOKEN,
+            thread_id: fullscreenThreadId,
+            confirm_actions: '1'
+        });
+        const response = await fetch(`${DALFRED_BASE_URL}ajax/chat.php`, {
+            method: 'POST',
+            body: params,
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const data = await response.json();
+        if (data.status === 'processing') {
+            saveFullscreenState(true);
+            pollForFullscreenResponse(data.thread_id);
+            return;
+        }
+        hideTyping();
+        if (data.success) {
+            addFullscreenMessage('assistant', data.message);
+            showFullscreenPendingActions(data.pending_actions);
+            syncFloatingChat();
+            saveFullscreenState(false);
+        } else {
+            addFullscreenMessage('assistant', '❌ ' + (data.error || 'Erreur inconnue'));
+        }
+    } catch (error) {
+        hideTyping();
+        addFullscreenMessage('assistant', '❌ ' + error.message);
+    }
+}
+
+async function refuseFullscreenActions() {
+    if (!fullscreenThreadId) return;
+    const t = (typeof DALFRED_TRANSLATIONS !== 'undefined') ? DALFRED_TRANSLATIONS : {};
+    try {
+        await fetch(`${DALFRED_BASE_URL}ajax/thread.php`, {
+            method: 'POST',
+            body: new URLSearchParams({ token: DALFRED_CSRF_TOKEN, action: 'refuse_actions', thread_id: fullscreenThreadId }),
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        });
+    } catch (error) {
+        console.warn('Dalfred: could not record the refusal', error);
+    }
+    addFullscreenMessage('assistant', t.pendingActionsRefused || 'Action cancelled: nothing was changed.');
 }
 
 async function sendFullscreenMessage() {
@@ -548,7 +617,7 @@ async function sendFullscreenMessage() {
             fd.append('message', message);
             fd.append('thread_id', fullscreenThreadId || '');
             fd.append('context', JSON.stringify(contextData));
-            fd.append('token', 'notrequired');
+            fd.append('token', DALFRED_CSRF_TOKEN);
             const files = DalfredAttachments.getSelectedFiles();
             for (let i = 0; i < files.length; i++) {
                 fd.append('attachments[]', files[i]);
@@ -560,15 +629,18 @@ async function sendFullscreenMessage() {
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
         } else {
-            // Original GET branch (unchanged).
+            // POST with the session's anti-CSRF token: sending a message is an
+            // action, and its text does not belong in a URL (access logs).
             const params = new URLSearchParams({
                 message: message,
                 thread_id: fullscreenThreadId || '',
                 context: JSON.stringify(contextData),
-                token: 'notrequired'
+                token: DALFRED_CSRF_TOKEN
             });
-            response = await fetch(`${DALFRED_BASE_URL}ajax/chat.php?${params}`, {
-                method: 'GET',
+            response = await fetch(`${DALFRED_BASE_URL}ajax/chat.php`, {
+                method: 'POST',
+                body: params,
+                credentials: 'same-origin',
                 headers: { 'X-Requested-With': 'XMLHttpRequest' }
             });
         }
@@ -618,6 +690,7 @@ async function sendFullscreenMessage() {
             if (data.success) {
                 fullscreenThreadId = data.thread_id;
                 addFullscreenMessage('assistant', data.message);
+                showFullscreenPendingActions(data.pending_actions);
                 syncFloatingChat();
                 saveFullscreenState(false);
                 // Refresh the token usage badge with the (possibly new) thread id.
@@ -625,6 +698,11 @@ async function sendFullscreenMessage() {
                     window.dalfredRefreshTokenBadge(data.thread_id);
                 }
             } else {
+                if (data.status === 'thread_not_found') {
+                    // The stored conversation no longer exists: the next
+                    // message starts a new one.
+                    fullscreenThreadId = null;
+                }
                 addFullscreenMessage('assistant', '❌ ' + (data.error || 'Erreur inconnue'));
             }
         }
@@ -781,8 +859,7 @@ async function pollForFullscreenResponse(threadId) {
         try {
             const params = new URLSearchParams({
                 action: 'poll',
-                thread_id: threadId,
-                token: 'notrequired'
+                thread_id: threadId
             });
 
             const response = await fetch(`${DALFRED_BASE_URL}ajax/thread.php?${params}`, {
@@ -795,6 +872,7 @@ async function pollForFullscreenResponse(threadId) {
             if (result.status === 'complete') {
                 hideTyping();
                 addFullscreenMessage('assistant', result.message);
+                showFullscreenPendingActions(result.pending_actions);
                 syncFloatingChat();
                 saveFullscreenState(false);
                 // Refresh the token usage badge after async response arrives.
@@ -841,8 +919,10 @@ async function clearFullscreenChat() {
         // Close thread
         if (fullscreenThreadId) {
             try {
-                await fetch(`${DALFRED_BASE_URL}ajax/thread.php?action=close&thread_id=${fullscreenThreadId}&token=notrequired`, {
-                    method: 'GET',
+                await fetch(`${DALFRED_BASE_URL}ajax/thread.php`, {
+                    method: 'POST',
+                    body: new URLSearchParams({ action: 'close', thread_id: fullscreenThreadId, token: DALFRED_CSRF_TOKEN }),
+                    credentials: 'same-origin',
                     headers: {
                         'X-Requested-With': 'XMLHttpRequest'
                     }

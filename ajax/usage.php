@@ -46,7 +46,6 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 
 // IMPORTANT: Define constants BEFORE including any Dolibarr files
-if (!defined('NOCSRFCHECK')) define('NOCSRFCHECK', '1');
 if (!defined('NOTOKENRENEWAL')) define('NOTOKENRENEWAL', '1');
 if (!defined('NOSCANPHPSELFFORINJECTION')) define('NOSCANPHPSELFFORINJECTION', 1);
 if (!defined('NOSCANGETFORINJECTION')) define('NOSCANGETFORINJECTION', 1);

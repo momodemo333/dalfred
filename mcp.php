@@ -27,7 +27,9 @@
  * Authentication: the caller provides a Dolibarr user API key via
  *   - "Authorization: Bearer <key>"  (standard for MCP clients), or
  *   - "DOLAPIKEY: <key>" header      (Dolibarr REST API convention), or
- *   - "?DOLAPIKEY=<key>" query param (fallback for clients without headers).
+ *   - "?DOLAPIKEY=<key>" query param: DISCOURAGED, kept only for clients that
+ *     cannot send a header. A key in a URL ends up in web server and proxy
+ *     logs: prefer OAuth or the Authorization header.
  * The key is validated against llx_user, then forwarded to the MCP tools
  * which act through the Dolibarr REST API with that user's permissions.
  *
@@ -370,7 +372,8 @@ try {
 		);
 	}
 	dol_syslog('[DALFRED] ERROR '.$e->getMessage(), LOG_ERR);
-	dalfred_error(500, -32603, 'Internal MCP server error: '.$e->getMessage());
+	// The detail is in dolibarr.log and in the MCP activity log, not in the answer.
+	dalfred_error(500, -32603, 'Internal MCP server error. The administrator can find the detail in the Dolibarr log.');
 }
 
 $db->close();

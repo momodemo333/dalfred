@@ -17,7 +17,7 @@ namespace Dalfred\Service;
 class DalfredMigrations
 {
     /** Current module version — must match modDalfred::$version */
-    public const MODULE_VERSION = '2.35.3';
+    public const MODULE_VERSION = '2.36.0';
 
     /**
      * Models that have been deprecated by their provider and must be remapped
@@ -723,6 +723,34 @@ class DalfredMigrations
         // (dolibarr-mcp-server/public/). Also replayed by init() on every
         // reactivation, so an install that lacked the rights can retry.
         $helper->addCallbackMigration('2.35.1', [self::class, 'removeObsoleteFiles']);
+
+        // === v2.36.0: write actions wait for the user's confirmation ===
+        // The table behind WriteConfirmationService. Created here as well as
+        // by init(): an installation updated by file copy never replays
+        // init(), and without the table every write tool is refused.
+        $helper->addCallbackMigration('2.36.0', function (\DoliDB $db) use ($helper): bool {
+            $created = (bool) $db->query(
+                "CREATE TABLE IF NOT EXISTS " . MAIN_DB_PREFIX . "dalfred_pending_action ("
+                . "rowid integer AUTO_INCREMENT PRIMARY KEY,"
+                . "entity integer DEFAULT 1 NOT NULL,"
+                . "fk_user integer NOT NULL,"
+                . "thread_id varchar(64) NOT NULL,"
+                . "tool_name varchar(128) NOT NULL,"
+                . "args_hash varchar(64) NOT NULL,"
+                . "args_json mediumtext NULL,"
+                . "status varchar(16) DEFAULT 'pending' NOT NULL,"
+                . "date_creation datetime NOT NULL,"
+                . "date_decision datetime NULL"
+                . ") ENGINE=innodb"
+            );
+            $index = $helper->addIndexIfMissing('dalfred_pending_action', 'idx_dalfred_pending_action_thread', 'fk_user, thread_id, status');
+
+            // Address a client registered from: the OAuth library counts
+            // registrations per address when the column exists.
+            $ip = $helper->addColumnIfMissing('dalfred_oauth_client', 'registration_ip', 'varchar(64) NULL');
+
+            return $created || $index || $ip;
+        });
 
         return $helper;
     }

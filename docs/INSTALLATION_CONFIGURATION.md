@@ -1,6 +1,6 @@
 # Dalfred - Guide d'installation et de configuration
 
-Ce guide résume l'installation et la mise en route de Dalfred (version 2.35.3). Le détail de chaque réglage est décrit dans la documentation en ligne : https://www.e-dem.com (Docs > Dalfred).
+Ce guide résume l'installation et la mise en route de Dalfred (version 2.36.0). Le détail de chaque réglage est décrit dans la documentation en ligne : https://www.e-dem.com (Docs > Dalfred).
 
 ## Pré-requis
 

@@ -235,6 +235,27 @@ switch ($dalfred_route) {
 		$resource = $decision->resource;
 		$codeChallenge = $decision->codeChallenge;
 
+		// Checked before anything is shown or granted: the right to use
+		// Dalfred, and, when the user has no REST API key yet, the right to
+		// have one created (consent creates the key the tools act through).
+		$langs->load('dalfred@dalfred');
+		$consentRefusal = '';
+		if (!$user->hasRight('dalfred', 'use')) {
+			$consentRefusal = $langs->trans('DalfredOAuthNoUseRight', dol_escape_htmltag($user->login));
+		} elseif (empty($user->api_key) && !$oauthServer->mayCreateApiKey((int) $user->id)) {
+			$consentRefusal = $langs->trans('DalfredOAuthApiKeyNotAllowed', dol_escape_htmltag($user->login));
+		}
+		if ($consentRefusal !== '') {
+			dol_syslog('[DALFRED] OAuth consent refused for user '.$user->login.' (missing right) to client '.$client->client_id, LOG_WARNING);
+			llxHeader('', $langs->trans('DalfredOAuthConsentTitle'));
+			print '<div class="center" style="max-width:600px;margin:40px auto;">';
+			print load_fiche_titre($langs->trans('DalfredOAuthConsentTitle'), '', 'lock');
+			print '<div class="error" style="text-align:left;">'.$consentRefusal.'</div>';
+			print '</div>';
+			llxFooter();
+			exit;
+		}
+
 		$action = GETPOST('action', 'aZ09');
 
 		if ($action === 'consent' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -270,6 +291,21 @@ switch ($dalfred_route) {
 		print '<div class="info" style="text-align:left;">';
 		print $langs->trans('DalfredOAuthConsentIntro', '<strong>'.dol_escape_htmltag($clientLabel).'</strong>', '<strong>'.dol_escape_htmltag($user->login).'</strong>');
 		print '</div>';
+
+		// Where the authorization code will go. The application name is free
+		// text chosen by whoever registered the client; the host is not.
+		$redirectInfo = $oauthServer->describeRedirect($client, $redirectUri);
+		print '<div class="'.($redirectInfo['known'] ? 'opacitymedium' : 'warning').'" style="text-align:left;margin-top:10px;">';
+		print $langs->trans('DalfredOAuthConsentDestination', '<strong>'.dol_escape_htmltag($redirectInfo['host']).'</strong>');
+		if (!$redirectInfo['known']) {
+			print '<br>'.$langs->trans('DalfredOAuthConsentUnknownHost');
+		}
+		if ($redirectInfo['registered_ago'] >= 0 && $redirectInfo['registered_ago'] < 86400) {
+			print '<br>'.$langs->trans('DalfredOAuthConsentRegisteredRecently', max(1, (int) round($redirectInfo['registered_ago'] / 60)));
+		}
+		print '<br>'.$langs->trans('DalfredOAuthConsentUnverified');
+		print '</div>';
+
 		print '<div style="text-align:left;margin:16px 0;">';
 		print '<ul>';
 		print '<li>'.$langs->trans('DalfredOAuthConsentScope1').'</li>';

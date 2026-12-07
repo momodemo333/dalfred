@@ -354,10 +354,23 @@ class ThreadService
      */
     public function deleteThread(string $threadId): bool
     {
+        // Ownership first: the history table has no owner column, so it must
+        // never be touched for a thread that is not this user's.
+        if (!$this->threadExists($threadId)) {
+            return false;
+        }
+
         // First delete from chat_history
         $sql = "DELETE FROM " . MAIN_DB_PREFIX . "dalfred_chat_history
                 WHERE thread_id = '" . $this->db->escape($threadId) . "'";
         $this->db->query($sql);
+
+        // The write actions that were waiting for a confirmation on it
+        $this->db->query(
+            "DELETE FROM " . MAIN_DB_PREFIX . "dalfred_pending_action"
+            . " WHERE thread_id = '" . $this->db->escape($threadId) . "'"
+            . " AND fk_user = " . (int) $this->userId
+        );
 
         // Then delete from threads
         $sql = "DELETE FROM " . MAIN_DB_PREFIX . "dalfred_threads
@@ -376,8 +389,10 @@ class ThreadService
         return sprintf(
             'thread_%d_%s_%s',
             $this->userId,
-            date('Ymd_His'),
-            bin2hex(random_bytes(4))
+            date('ymdHis'),
+            // 128 bits: the identifier is the only thing naming a thread in the
+            // AJAX calls, it must not be guessable. Fits thread_id varchar(64).
+            bin2hex(random_bytes(16))
         );
     }
 
@@ -396,6 +411,10 @@ class ThreadService
         return new \PDO($dsn, $dolibarr_main_db_user, $dolibarr_main_db_pass, [
             \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
             \PDO::ATTR_DEFAULT_FETCH_MODE => \PDO::FETCH_ASSOC,
+            // One statement per call. PDO MySQL accepts stacked statements by
+            // default ("SELECT 1; UPDATE ..."); nothing in Dalfred needs that,
+            // and it must never be available to a tool the model drives.
+            \PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
         ]);
     }
 

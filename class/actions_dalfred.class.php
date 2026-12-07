@@ -296,6 +296,7 @@ class ActionsDalfred
         $this->resprints .= '<script>';
         $this->resprints .= 'var DALFRED_ENABLED = true;';
         $this->resprints .= 'var DALFRED_BASE_URL = ' . json_encode(dol_buildpath('/dalfred/', 1)) . ';';
+        $this->resprints .= 'var DALFRED_CSRF_TOKEN = ' . json_encode(dalfred_csrf_token()) . ';';
         $this->resprints .= 'var DALFRED_PAGE_CONTEXT = ' . json_encode($pageContext) . ';';
         $this->resprints .= 'var DALFRED_TRANSLATIONS = ' . json_encode($translations) . ';';
         $this->resprints .= '</script>';

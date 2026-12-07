@@ -120,15 +120,140 @@
             return formatMessageBasic(content);
         }
 
-        // Sanitize with DOMPurify
-        if (typeof DOMPurify !== 'undefined') {
-            html = DOMPurify.sanitize(html, PURIFY_CONFIG);
+        // Sanitize with DOMPurify. Without it nothing guarantees the HTML is
+        // safe: fall back to the escaping formatter rather than trusting it.
+        if (typeof DOMPurify === 'undefined') {
+            return formatMessageBasic(content);
         }
+        installImageHook();
+        html = DOMPurify.sanitize(html, PURIFY_CONFIG);
 
         // Post-process: add classes and attributes to links
         html = postprocessHtml(html);
 
         return html;
+    }
+
+    /**
+     * An answer is rendered as soon as it arrives, and an image is fetched as
+     * soon as it is rendered: an image address is therefore a request sent
+     * without the user doing anything, to whatever host the text names. Only
+     * images served by this Dolibarr are displayed; any other one is replaced
+     * by its description, as plain text.
+     */
+    var imageHookInstalled = false;
+    function installImageHook() {
+        if (imageHookInstalled || typeof DOMPurify === 'undefined' || typeof DOMPurify.addHook !== 'function') {
+            return;
+        }
+        imageHookInstalled = true;
+        DOMPurify.addHook('afterSanitizeAttributes', function (node) {
+            if (!node || node.nodeName !== 'IMG') {
+                return;
+            }
+            if (isLocalImage(node.getAttribute('src'))) {
+                return;
+            }
+            var label = node.getAttribute('alt') || node.getAttribute('title') || '';
+            var placeholder = node.ownerDocument.createElement('span');
+            placeholder.className = 'dalfred-blocked-image';
+            placeholder.textContent = '[' + blockedImageLabel() + (label ? ' : ' + label : '') + ']';
+            if (node.parentNode) {
+                node.parentNode.replaceChild(placeholder, node);
+            }
+        });
+    }
+
+    function isLocalImage(src) {
+        if (!src) return false;
+        try {
+            var url = new URL(src, window.location.href);
+            return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin === window.location.origin;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function blockedImageLabel() {
+        var t = (typeof DALFRED_TRANSLATIONS !== 'undefined' && DALFRED_TRANSLATIONS) ? DALFRED_TRANSLATIONS : {};
+        return t.externalImageBlocked || 'external image not displayed';
+    }
+
+    /**
+     * Show the write actions the agent asked for and that wait for the user.
+     * Everything is inserted as text: tool names and arguments come from the
+     * model. Confirm / Refuse call back into the caller, which owns the
+     * network side.
+     *
+     * @param {HTMLElement} container Where to append the card
+     * @param {Array<{id:number, tool:string, arguments:string}>} actions
+     * @param {{onConfirm: Function, onRefuse: Function}} handlers
+     * @returns {HTMLElement|null} the card
+     */
+    function renderPendingActions(container, actions, handlers) {
+        if (!container || !actions || !actions.length) return null;
+        var t = (typeof DALFRED_TRANSLATIONS !== 'undefined' && DALFRED_TRANSLATIONS) ? DALFRED_TRANSLATIONS : {};
+        var old = container.querySelectorAll('.dalfred-pending-actions');
+        for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
+
+        var card = document.createElement('div');
+        card.className = 'dalfred-pending-actions';
+        card.style.cssText = 'border:1px solid #d9a441;background:#fff8e6;color:#3d3d3d;border-radius:8px;padding:10px 12px;margin:8px 0;font-size:13px;';
+
+        var title = document.createElement('div');
+        title.style.cssText = 'font-weight:600;margin-bottom:6px;';
+        title.textContent = t.pendingActionsTitle || 'Confirmation required';
+        card.appendChild(title);
+
+        var intro = document.createElement('div');
+        intro.style.cssText = 'margin-bottom:6px;';
+        intro.textContent = t.pendingActionsIntro || 'The assistant wants to change data. Nothing has been executed yet.';
+        card.appendChild(intro);
+
+        actions.forEach(function (action) {
+            var details = document.createElement('details');
+            details.style.cssText = 'margin:4px 0;';
+            var summary = document.createElement('summary');
+            summary.style.cssText = 'cursor:pointer;font-family:monospace;';
+            summary.textContent = String(action.tool || '');
+            details.appendChild(summary);
+            var pre = document.createElement('pre');
+            pre.style.cssText = 'white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;background:#fff;border:1px solid #e5d9b8;border-radius:4px;padding:6px;margin:4px 0 0;font-size:12px;';
+            pre.textContent = String(action.arguments || '');
+            details.appendChild(pre);
+            details.open = actions.length === 1;
+            card.appendChild(details);
+        });
+
+        var buttons = document.createElement('div');
+        buttons.style.cssText = 'margin-top:8px;display:flex;gap:8px;';
+        var confirm = document.createElement('button');
+        confirm.type = 'button';
+        confirm.className = 'button dalfred-pending-confirm';
+        confirm.textContent = t.pendingActionsConfirm || 'Confirm';
+        var refuse = document.createElement('button');
+        refuse.type = 'button';
+        refuse.className = 'button dalfred-pending-refuse';
+        refuse.textContent = t.pendingActionsRefuse || 'Refuse';
+        var done = function () {
+            if (card.parentNode) card.parentNode.removeChild(card);
+        };
+        confirm.addEventListener('click', function () {
+            confirm.disabled = true; refuse.disabled = true;
+            done();
+            if (handlers && typeof handlers.onConfirm === 'function') handlers.onConfirm();
+        });
+        refuse.addEventListener('click', function () {
+            confirm.disabled = true; refuse.disabled = true;
+            done();
+            if (handlers && typeof handlers.onRefuse === 'function') handlers.onRefuse();
+        });
+        buttons.appendChild(confirm);
+        buttons.appendChild(refuse);
+        card.appendChild(buttons);
+
+        container.appendChild(card);
+        return card;
     }
 
     /**
@@ -317,7 +442,8 @@
     // Expose globally for both widget and fullscreen chat
     window.DalfredMarkdown = {
         formatMessage: formatMessage,
-        normalizeContent: normalizeContent
+        normalizeContent: normalizeContent,
+        renderPendingActions: renderPendingActions
     };
 
 })();

@@ -54,6 +54,11 @@ $mime = match (pathinfo($realFile, PATHINFO_EXTENSION)) {
     default => 'application/octet-stream',
 };
 
+// The logo is served to anyone, from Dolibarr's own origin. Whatever the file
+// contains, the browser must treat it as a picture and nothing else: no
+// script, no outside resource, no type guessing.
+header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
+header('X-Content-Type-Options: nosniff');
 header('Content-Type: ' . $mime);
 header('Content-Length: ' . filesize($realFile));
 header('Cache-Control: public, max-age=3600');

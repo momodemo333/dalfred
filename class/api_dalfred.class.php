@@ -29,6 +29,11 @@ class Dalfred extends DolibarrApi
         if (\getDolGlobalString('DALFRED_FILE_GEN_ENABLED') !== '1') {
             throw new RestException(403, 'FileGenerationDisabled');
         }
+        // Generated files belong to the assistant: only its users may create,
+        // list or delete them through the API.
+        if (empty(DolibarrApiAccess::$user) || !DolibarrApiAccess::$user->hasRight('dalfred', 'use')) {
+            throw new RestException(403, 'NotAllowed');
+        }
     }
 
     private function service(): \Dalfred\Service\GeneratedFilesService
@@ -38,7 +43,13 @@ class Dalfred extends DolibarrApi
         // (DOL_URL_ROOT, e.g. '/erp') AND the actual case of the custom dir
         // (e.g. 'Custom/' on hosts like customer-instance). Must be in the download_url
         // so the Markdown link the agent emits resolves correctly in the client browser.
-        return new \Dalfred\Service\GeneratedFilesService(DOL_DATA_ROOT, $max, dol_buildpath('/dalfred/download.php', 1));
+        return new \Dalfred\Service\GeneratedFilesService(
+            DOL_DATA_ROOT,
+            $max,
+            dol_buildpath('/dalfred/download.php', 1),
+            (int) \getDolGlobalInt('DALFRED_FILE_GEN_MAX_FILES', \Dalfred\Service\GeneratedFilesService::DEFAULT_MAX_FILES),
+            (int) \getDolGlobalInt('DALFRED_FILE_GEN_MAX_TOTAL_SIZE', \Dalfred\Service\GeneratedFilesService::DEFAULT_MAX_TOTAL_BYTES)
+        );
     }
 
     private function currentUserId(): int
@@ -85,6 +96,7 @@ class Dalfred extends DolibarrApi
             $status = match ($code) {
                 'FileGenerationDisabled' => 403,
                 'InvalidFormat', 'InvalidFilename', 'FileTooLarge' => 400,
+                'QuotaExceeded' => 403,
                 default => 500,
             };
             throw new RestException($status, $code);

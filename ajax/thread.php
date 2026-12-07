@@ -24,7 +24,6 @@ header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 
 // IMPORTANT: Define constants BEFORE including any Dolibarr files
-if (!defined('NOCSRFCHECK')) define('NOCSRFCHECK', '1');
 if (!defined('NOTOKENRENEWAL')) define('NOTOKENRENEWAL', '1');
 if (!defined('NOSCANPHPSELFFORINJECTION')) define('NOSCANPHPSELFFORINJECTION', 1);
 if (!defined('NOSCANGETFORINJECTION')) define('NOSCANGETFORINJECTION', 1);
@@ -54,6 +53,7 @@ $langs->loadLangs(array('errors', 'dalfred@dalfred'));
 
 use Dalfred\Service\AsyncResponseService;
 use Dalfred\Service\ThreadService;
+use Dalfred\Service\WriteConfirmationService;
 
 // Initialize response array
 $response = [
@@ -87,8 +87,26 @@ if (!$user->hasRight('dalfred', 'use')) {
 $action = GETPOST('action', 'alphanohtml');
 $threadId = GETPOST('thread_id', 'alphanohtml');
 
+// State-changing actions are accepted only as a POST carrying the session's
+// anti-CSRF token; reads (active, history, list, poll) stay plain GETs.
+require_once dol_buildpath('/dalfred/lib/dalfred.lib.php');
+if (in_array($action, array('close', 'delete', 'create', 'reopen', 'refuse_actions'), true) && !dalfred_check_token()) {
+    // 200 on purpose: the chat UI displays the JSON error it receives.
+    $response['error'] = $langs->transnoentities('ChatErrorInvalidToken');
+    $response['status'] = 'invalid_token';
+    die(json_encode($response));
+}
+
 try {
     $threadService = new ThreadService($db, $user->id, $conf->entity);
+
+    // A thread identifier sent by the browser is only ever accepted when the
+    // thread belongs to the caller (same user, same entity).
+    if (!empty($threadId) && !$threadService->threadExists($threadId)) {
+        // 200 on purpose: the chat UI reads the JSON body and starts a new conversation.
+        echo json_encode(['success' => false, 'error' => $langs->transnoentities('ChatErrorThreadNotFound'), 'status' => 'thread_not_found']);
+        exit;
+    }
 
     switch ($action) {
         case 'active':
@@ -151,8 +169,19 @@ try {
             echo json_encode([
                 'success' => true,
                 'messages' => $formattedMessages,
+                'pending_actions' => (new WriteConfirmationService($db, (int) $user->id, (int) $conf->entity))->listPending((string) $threadId),
                 'thread_id' => $threadId
             ]);
+            break;
+
+        case 'refuse_actions':
+            // The user declined the write actions the agent asked for.
+            if (empty($threadId)) {
+                echo json_encode(['success' => false, 'error' => 'Thread ID requis']);
+                exit;
+            }
+            (new WriteConfirmationService($db, (int) $user->id, (int) $conf->entity))->closeOpen((string) $threadId, 'refused');
+            echo json_encode(['success' => true, 'thread_id' => $threadId]);
             break;
 
         case 'close':
@@ -272,6 +301,7 @@ try {
                         'success' => true,
                         'status' => 'complete',
                         'message' => $lastMessage,
+                        'pending_actions' => (new WriteConfirmationService($db, (int) $user->id, (int) $conf->entity))->listPending((string) $threadId),
                         'thread_id' => $threadId
                     ]);
                 }

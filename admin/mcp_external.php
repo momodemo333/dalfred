@@ -63,6 +63,23 @@ if ($mcpExternalEnabled) {
 $action = GETPOST('action', 'aZ09');
 $oauthServer = $mcpExternalEnabled ? new \DolibarrMcpOAuth\OAuthServer($db, new \DolibarrMcpOAuth\ExposureConfig('dalfred', 'dcp_', 'DALFRED')) : null;
 
+// Every action of this page changes something or makes the server call out:
+// each needs the session's anti-CSRF token, checked here because Dolibarr
+// only checks it by itself for a short list of action names.
+if (in_array($action, array('revoke', 'probe', 'save_oauth_security'), true) && !dalfred_check_token(false)) {
+    accessforbidden('Bad value for CSRF token');
+}
+
+if ($action == 'save_oauth_security') {
+    $hosts = strtolower(trim((string) GETPOST('DALFRED_OAUTH_REDIRECT_HOSTS', 'alphanohtml')));
+    $hosts = (string) preg_replace('/[^a-z0-9.*,;\s:\-\[\]]/', '', $hosts);
+    dolibarr_set_const($db, 'DALFRED_OAUTH_REDIRECT_HOSTS', $hosts, 'chaine', 0, '', $conf->entity);
+    dolibarr_set_const($db, 'DALFRED_OAUTH_CREATE_APIKEY_FOR_ALL', GETPOST('DALFRED_OAUTH_CREATE_APIKEY_FOR_ALL', 'int') ? '1' : '0', 'chaine', 0, '', $conf->entity);
+    setEventMessages($langs->trans('DalfredOAuthSecuritySaved'), null, 'mesgs');
+    header('Location: '.$_SERVER['PHP_SELF']);
+    exit;
+}
+
 if ($action == 'revoke' && $oauthServer !== null) {
     $nb = $oauthServer->revokeGrant(GETPOSTINT('client'), GETPOSTINT('userid'));
     if ($nb < 0) {
@@ -210,6 +227,22 @@ print '<div class="info">'.$langs->trans('DalfredMcpApiKeyHelp').'</div>';
 
 // Accesses granted through OAuth, and the button that ends one.
 print '<br>';
+// --- OAuth security settings --------------------------------------------------
+print load_fiche_titre($langs->trans('DalfredOAuthSecurityTitle'), '', '');
+print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
+print '<input type="hidden" name="token" value="'.newToken().'">';
+print '<input type="hidden" name="action" value="save_oauth_security">';
+print '<table class="noborder centpercent">';
+print '<tr class="oddeven"><td class="titlefield">'.$langs->trans('DalfredOAuthRedirectHosts').'</td><td>';
+print '<input type="text" class="minwidth400" name="DALFRED_OAUTH_REDIRECT_HOSTS" value="'.dol_escape_htmltag(getDolGlobalString('DALFRED_OAUTH_REDIRECT_HOSTS')).'">';
+print '<br><span class="opacitymedium small">'.$langs->trans('DalfredOAuthRedirectHostsHelp').'</span></td></tr>';
+print '<tr class="oddeven"><td>'.$langs->trans('DalfredOAuthCreateApiKeyForAll').'</td><td>';
+print '<input type="checkbox" name="DALFRED_OAUTH_CREATE_APIKEY_FOR_ALL" value="1"'.(getDolGlobalString('DALFRED_OAUTH_CREATE_APIKEY_FOR_ALL') === '1' ? ' checked' : '').'>';
+print '<br><span class="opacitymedium small">'.$langs->trans('DalfredOAuthCreateApiKeyForAllHelp').'</span></td></tr>';
+print '</table>';
+print '<div class="center"><input type="submit" class="button button-save" value="'.$langs->trans('Save').'"></div>';
+print '</form><br>';
+
 print load_fiche_titre($langs->trans('DalfredMcpAccessGranted'), '', '');
 print '<span class="opacitymedium">'.$langs->trans('DalfredMcpAccessIntro').'</span><br><br>';
 print '<div class="div-table-responsive-no-min"><table class="noborder centpercent">';

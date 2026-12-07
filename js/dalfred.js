@@ -563,7 +563,7 @@ class DalfredChat {
             const hasAttachments = window.DalfredAttachments && DalfredAttachments.getSelectedFiles().length > 0;
             if (hasAttachments) {
                 const fd = new FormData();
-                fd.append('token', 'notrequired');
+                fd.append('token', (typeof DALFRED_CSRF_TOKEN === 'string') ? DALFRED_CSRF_TOKEN : '');
                 fd.append('message', message);
                 if (this.threadId) fd.append('thread_id', this.threadId);
                 fd.append('context', JSON.stringify(context));
@@ -624,9 +624,16 @@ class DalfredChat {
                 this.hideTyping();
                 this.threadId = response.thread_id;
                 this.addMessage('assistant', response.message);
+                this.showPendingActions(response.pending_actions);
                 this.saveChatState();
             } else {
                 this.hideTyping();
+                if (response.status === 'thread_not_found') {
+                    // The stored conversation no longer exists: the next
+                    // message starts a new one.
+                    this.threadId = null;
+                    this.saveChatState();
+                }
                 const t = (typeof DALFRED_TRANSLATIONS !== 'undefined') ? DALFRED_TRANSLATIONS : {};
                 this.addErrorMessage(response.error || t.errorCommunication || 'Erreur de communication');
             }
@@ -657,6 +664,7 @@ class DalfredChat {
                 if (result.status === 'complete') {
                     this.hideTyping();
                     this.addMessage('assistant', result.message);
+                    this.showPendingActions(result.pending_actions);
                     this.saveChatState();
                     return;
                 }
@@ -741,6 +749,59 @@ class DalfredChat {
             content: content,
             timestamp: timestamp || new Date().toISOString()
         });
+    }
+
+    /**
+     * Write actions the assistant asked for: nothing runs until the user
+     * clicks Confirm. The click sends no text of its own; the server rebuilds
+     * the confirmation from the calls it recorded.
+     */
+    showPendingActions(actions) {
+        if (!actions || !actions.length || typeof DalfredMarkdown === 'undefined' || !DalfredMarkdown.renderPendingActions) {
+            return;
+        }
+        DalfredMarkdown.renderPendingActions(this.messages, actions, {
+            onConfirm: () => this.confirmPendingActions(),
+            onRefuse: () => this.refusePendingActions()
+        });
+        this.scrollToBottom();
+    }
+
+    async confirmPendingActions() {
+        if (!this.threadId || this.isTyping) return;
+        this.addMessage('user', dalfredT('pendingActionsConfirmed', 'Confirmed.'));
+        this.showTyping();
+        try {
+            const response = await this.callAPI('chat', {
+                thread_id: this.threadId,
+                confirm_actions: '1'
+            });
+            if (response.status === 'processing') {
+                this.pollForResponse(response.thread_id);
+                return;
+            }
+            this.hideTyping();
+            if (response.success) {
+                this.addMessage('assistant', response.message);
+                this.showPendingActions(response.pending_actions);
+                this.saveChatState();
+            } else {
+                this.addErrorMessage(response.error || dalfredT('errorCommunication', 'Communication error'));
+            }
+        } catch (error) {
+            this.hideTyping();
+            this.addErrorMessage(dalfredT('errorConnection', 'Connection error') + ': ' + error.message);
+        }
+    }
+
+    async refusePendingActions() {
+        if (!this.threadId) return;
+        try {
+            await this.callAPI('thread', { action: 'refuse_actions', thread_id: this.threadId });
+        } catch (error) {
+            console.warn('Dalfred: could not record the refusal', error);
+        }
+        this.addMessage('assistant', dalfredT('pendingActionsRefused', 'Action cancelled: nothing was changed.'));
     }
 
     addErrorMessage(error) {
@@ -832,7 +893,6 @@ class DalfredChat {
 
     async callAPI(endpoint, data) {
         const params = new URLSearchParams();
-        params.append('token', 'notrequired');
 
         for (let [key, value] of Object.entries(data)) {
             if (value !== null && value !== undefined) {
@@ -840,13 +900,32 @@ class DalfredChat {
             }
         }
 
-        const response = await fetch(`${DALFRED_BASE_URL}ajax/${endpoint}.php?${params}`, {
-            method: 'GET',
-            credentials: 'same-origin',
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest'
-            }
-        });
+        // Anything that changes state (sending a message, closing, deleting,
+        // creating or reopening a conversation) goes in a POST carrying the
+        // session's anti-CSRF token. Reads stay plain GETs.
+        const writes = endpoint === 'chat'
+            || ['close', 'delete', 'create', 'reopen', 'refuse_actions'].indexOf(data.action) !== -1;
+
+        let response;
+        if (writes) {
+            params.append('token', (typeof DALFRED_CSRF_TOKEN === 'string') ? DALFRED_CSRF_TOKEN : '');
+            response = await fetch(`${DALFRED_BASE_URL}ajax/${endpoint}.php`, {
+                method: 'POST',
+                body: params,
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            });
+        } else {
+            response = await fetch(`${DALFRED_BASE_URL}ajax/${endpoint}.php?${params}`, {
+                method: 'GET',
+                credentials: 'same-origin',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest'
+                }
+            });
+        }
 
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -1013,6 +1092,7 @@ class DalfredChat {
                 response.messages.forEach(msg => {
                     this.addMessage(msg.role, msg.content, msg.formatted_time, msg.attachments || []);
                 });
+                this.showPendingActions(response.pending_actions);
             } else {
                 this.showWelcomeMessage();
             }

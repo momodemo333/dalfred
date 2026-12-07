@@ -1,6 +1,6 @@
 # Dalfred
 
-Dalfred is an AI assistant module for [Dolibarr ERP/CRM](https://www.dolibarr.org/) (current version: 2.35.3).
+Dalfred is an AI assistant module for [Dolibarr ERP/CRM](https://www.dolibarr.org/) (current version: 2.36.0).
 
 It adds a chat-based interface backed by NeuronAI v3 and tool access to Dolibarr business data such as third parties, invoices, orders, products, accounting data, and knowledge entries.
 
