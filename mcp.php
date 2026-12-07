@@ -281,11 +281,21 @@ if (dalfred_mcp_audit_autoload() !== null) {
 // not a key, and the limit counts per person.
 $mcpUserId = dalfredResolveUserIdFromApiKey($db, $apiKey);
 $mcpLogin = '';
+$mcpUser = null;
 if ($mcpUserId > 0) {
 	$tmpUser = new User($db);
 	if ($tmpUser->fetch($mcpUserId) > 0) {
+		$tmpUser->getrights();
+		$mcpUser = $tmpUser;
 		$mcpLogin = (string) $tmpUser->login;
 	}
+}
+
+// 2.37.0 — external MCP access is a right of its own, an administrator can
+// withdraw it from one user without disabling the endpoint for everybody.
+if ($mcpUser === null || !$mcpUser->hasRight('dalfred', 'mcpexternal', 'use')) {
+	dol_syslog('[DALFRED] External MCP access refused: user '.$mcpUserId.' lacks the mcpexternal right', LOG_WARNING);
+	dalfred_error(403, -32001, 'Access refused: this Dolibarr user does not have the right to use the external MCP access of Dalfred. Ask an administrator.');
 }
 
 // Only tool calls are capped. Refusing initialize or tools/list would break the

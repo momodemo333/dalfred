@@ -17,7 +17,7 @@ namespace Dalfred\Service;
 class DalfredMigrations
 {
     /** Current module version — must match modDalfred::$version */
-    public const MODULE_VERSION = '2.36.0';
+    public const MODULE_VERSION = '2.37.0';
 
     /**
      * Models that have been deprecated by their provider and must be remapped
@@ -752,6 +752,9 @@ class DalfredMigrations
             return $created || $index || $ip;
         });
 
+        // === v2.37.0: external MCP access is a right of its own ===
+        $helper->addCallbackMigration('2.37.0', [self::class, 'registerMcpExternalRight']);
+
         return $helper;
     }
 
@@ -834,6 +837,86 @@ class DalfredMigrations
                 'tms' => 'TIMESTAMP',
             ],
         ];
+    }
+
+    /**
+     * v2.37.0 — create the right "use the external MCP access" and, once,
+     * give it to the users who could already connect.
+     *
+     * mcp.php and the OAuth consent now require this right. Without the
+     * one-time grant, every AI client connected today would be refused after
+     * the update. The grant happens a single time, recorded in a constant the
+     * descriptor does not own (so disabling the module does not erase it):
+     * from then on the right is the administrator's to withdraw, and it is
+     * never given back here.
+     *
+     * Who receives it: active users of the entity holding a REST API key
+     * (external access always authenticates as a key holder) or the right to
+     * use Dalfred — and only where external access was in use (switch on, or
+     * an OAuth token exists). A new installation grants nothing: the usual
+     * activation gives the right to administrators, like any other.
+     */
+    public static function registerMcpExternalRight(\DoliDB $db): bool
+    {
+        global $conf;
+
+        $entity = (int) $conf->entity;
+        $exists = false;
+        $resql = $db->query("SELECT COUNT(*) as n FROM " . MAIN_DB_PREFIX . "rights_def"
+            . " WHERE module = 'dalfred' AND perms = 'mcpexternal' AND entity = " . $entity);
+        if ($resql && ($obj = $db->fetch_object($resql))) {
+            $exists = (int) $obj->n > 0;
+        }
+
+        if (!$exists) {
+            dol_include_once('/dalfred/core/modules/modDalfred.class.php');
+            if (!class_exists('modDalfred')) {
+                dol_syslog('[DALFRED] modDalfred descriptor not found; cannot register mcpexternal right', LOG_ERR);
+
+                return false;
+            }
+            // 0 = do not re-grant every right to every administrator.
+            if ((new \modDalfred($db))->insert_permissions(0) > 0) {
+                dol_syslog('[DALFRED] Could not register the mcpexternal right', LOG_ERR);
+
+                return false;
+            }
+        }
+
+        if (getDolGlobalInt('DALFRED_MCPEXTERNAL_RIGHT_GRANTED')) {
+            return !$exists;
+        }
+
+        $inUse = getDolGlobalInt('DALFRED_MCP_EXTERNAL_ENABLED') > 0;
+        if (!$inUse) {
+            $resql = $db->query("SELECT COUNT(*) as n FROM " . MAIN_DB_PREFIX . "dalfred_oauth_token");
+            if ($resql && ($obj = $db->fetch_object($resql))) {
+                $inUse = (int) $obj->n > 0;
+            }
+        }
+
+        if ($inUse) {
+            $p = MAIN_DB_PREFIX;
+            $sql = "INSERT INTO " . $p . "user_rights (entity, fk_user, fk_id)"
+                . " SELECT rd.entity, u.rowid, rd.id FROM " . $p . "rights_def rd, " . $p . "user u"
+                . " WHERE rd.module = 'dalfred' AND rd.perms = 'mcpexternal' AND rd.entity = " . $entity
+                . " AND u.statut = 1 AND (u.entity = 0 OR u.entity = rd.entity)"
+                . " AND ((u.api_key IS NOT NULL AND u.api_key <> '')"
+                . " OR EXISTS (SELECT 1 FROM " . $p . "user_rights ur2 JOIN " . $p . "rights_def rd2 ON rd2.id = ur2.fk_id AND rd2.entity = ur2.entity"
+                . " WHERE ur2.fk_user = u.rowid AND ur2.entity = rd.entity AND rd2.module = 'dalfred' AND rd2.perms = 'use'))"
+                . " AND NOT EXISTS (SELECT 1 FROM " . $p . "user_rights ur WHERE ur.fk_user = u.rowid AND ur.fk_id = rd.id AND ur.entity = rd.entity)";
+            if (!$db->query($sql)) {
+                dol_syslog('[DALFRED] Could not grant the mcpexternal right to existing users: ' . $db->lasterror(), LOG_ERR);
+
+                return false;
+            }
+            dol_syslog('[DALFRED] Granted the new mcpexternal right once to the users who could already connect (2.37.0)', LOG_INFO);
+        }
+
+        require_once DOL_DOCUMENT_ROOT . '/core/lib/admin.lib.php';
+        dolibarr_set_const($db, 'DALFRED_MCPEXTERNAL_RIGHT_GRANTED', '1', 'chaine', 0, 'One-time grant of the mcpexternal right done (2.37.0)', $entity);
+
+        return true;
     }
 
     /**

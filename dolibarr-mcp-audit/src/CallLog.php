@@ -200,9 +200,91 @@ class CallLog
             return '[arguments not recorded by configuration]';
         }
 
-        $json = json_encode($arguments, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+        $json = json_encode(self::redactArguments($arguments), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
         return is_string($json) ? $json : null;
+    }
+
+    /**
+     * Fragments of an argument name (lowercased, separators removed) whose
+     * value is never written to the trail. Same family as the SQL tool's
+     * column policy: a password typed for dolibarr_create users, an api_key
+     * passed to dolibarr_update, an SMTP password stored through a setup call.
+     */
+    private const SECRET_KEY_FRAGMENTS = [
+        'password', 'passwd', 'passphrase', 'motdepasse', 'passcrypted', 'passindatabase', 'passtemp',
+        'pwd', 'mdp', 'apikey', 'token', 'secret', 'credential', 'privatekey', 'signaturekey',
+        'signingkey', 'hmac', 'accesskey', 'licensekey', 'webserviceskey', 'codeverifier',
+    ];
+
+    /** Exact names, too short to be safe as fragments. */
+    private const SECRET_KEYS = ['pass', 'pin', 'cvv', 'iban_key'];
+
+    /** File payloads: only their size is kept. */
+    private const CONTENT_KEYS = ['filecontent', 'contentbase64', 'content'];
+
+    /**
+     * Copy of the arguments with secret values replaced by "***" and file
+     * contents by their size. JSON objects passed as strings (the "data"
+     * argument of dolibarr_create / dolibarr_update) are redacted inside too.
+     *
+     * @param array<mixed> $arguments
+     * @return array<mixed>
+     */
+    public static function redactArguments(array $arguments, int $depth = 0): array
+    {
+        $out = [];
+        foreach ($arguments as $key => $value) {
+            $name = is_string($key) ? preg_replace('/[^a-z0-9]/', '', strtolower($key)) : '';
+            if ($name !== '' && self::isSecretName($name)) {
+                $out[$key] = '***';
+                continue;
+            }
+            if ($name !== '' && in_array($name, self::CONTENT_KEYS, true) && is_string($value)) {
+                $out[$key] = '[' . strlen($value) . ' bytes]';
+                continue;
+            }
+            $out[$key] = self::redactValue($value, $depth);
+        }
+
+        return $out;
+    }
+
+    private static function redactValue(mixed $value, int $depth): mixed
+    {
+        if ($depth > 8) {
+            return '[nested]';
+        }
+        if (is_array($value)) {
+            return self::redactArguments($value, $depth + 1);
+        }
+        if (is_string($value)) {
+            $trimmed = ltrim($value);
+            if ($trimmed !== '' && ($trimmed[0] === '{' || $trimmed[0] === '[')) {
+                $decoded = json_decode($value, true);
+                if (is_array($decoded)) {
+                    $json = json_encode(self::redactArguments($decoded, $depth + 1), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+                    return is_string($json) ? $json : '[unreadable]';
+                }
+            }
+        }
+
+        return $value;
+    }
+
+    private static function isSecretName(string $name): bool
+    {
+        if (in_array($name, self::SECRET_KEYS, true)) {
+            return true;
+        }
+        foreach (self::SECRET_KEY_FRAGMENTS as $fragment) {
+            if (str_contains($name, $fragment)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function quote(?string $value, int $maxLength): string

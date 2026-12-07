@@ -1,5 +1,27 @@
 # Changelog
 
+## [2.37.0] - 2026-12-07
+
+Completes the 2.36.0 security release for the external MCP access.
+
+### Security
+- **New right "Use the external MCP access (Claude, ChatGPT...)"**
+  (Users & Groups > Permissions > Dalfred). The MCP endpoint and the OAuth
+  consent screen require it, so an administrator can withdraw external access
+  from one user without disabling it for everybody. On update it is granted
+  **once** to the active users who could already connect (holders of a REST
+  API key, or of the right to use Dalfred) where external access was in use:
+  nobody connected today is cut off. After that the right is never given
+  back automatically.
+- The embedded MCP runtime ships with its own "deny all" `.htaccess`
+  (nothing in it is meant to be served by the web server).
+- Bundled copy of dolibarr-mcp-audit aligned on 1.1.1.
+
+### Upgrade notes
+- The database is updated automatically on the first page load.
+- A user created after the update needs the new right to connect an AI
+  client; the consent screen says so.
+
 ## [2.36.0] - 2026-12-07
 
 Security release. Updating is recommended for every installation; it matters

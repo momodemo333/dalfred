@@ -229,6 +229,7 @@ print '<div class="info">'.$langs->trans('DalfredMcpApiKeyHelp').'</div>';
 print '<br>';
 // --- OAuth security settings --------------------------------------------------
 print load_fiche_titre($langs->trans('DalfredOAuthSecurityTitle'), '', '');
+print '<div class="opacitymedium" style="margin-bottom:8px">'.$langs->trans('DalfredMcpExternalRightHelp').'</div>';
 print '<form method="POST" action="'.$_SERVER['PHP_SELF'].'">';
 print '<input type="hidden" name="token" value="'.newToken().'">';
 print '<input type="hidden" name="action" value="save_oauth_security">';

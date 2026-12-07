@@ -59,7 +59,7 @@ class modDalfred extends DolibarrModules
         $this->descriptionlong = "Dalfred is an intelligent AI assistant that helps users interact with their Dolibarr ERP/CRM system using natural language. It uses Claude AI and MCP (Model Context Protocol) to execute actions.";
 
         // Version
-        $this->version = '2.36.0';
+        $this->version = '2.37.0';
         $this->url_last_version = $this->edemVersionCheckUrl('https://www.e-dem.com/dolibarr/dalfred/last_version.php');
 
         // Const name for module status
@@ -269,6 +269,16 @@ class modDalfred extends DolibarrModules
         $this->rights[$r][3] = 0;
         $this->rights[$r][4] = 'sqlquery';
         $this->rights[$r][5] = 'read';
+        $r++;
+
+        // Permission to reach Dalfred from an external AI client (mcp.php,
+        // OAuth consent). Since 2.37.0. The 2.37.0 migration grants it once
+        // to the users who could already connect; see DalfredMigrations.
+        $this->rights[$r][0] = $this->numero . sprintf("%02d", $r + 1); // 49140807
+        $this->rights[$r][1] = 'Use the external MCP access (Claude, ChatGPT...)';
+        $this->rights[$r][3] = 0;
+        $this->rights[$r][4] = 'mcpexternal';
+        $this->rights[$r][5] = 'use';
         $r++;
 
         // Main menu entries

@@ -23,7 +23,7 @@ This library adds the missing half:
 themselves rather than keeping a separate counter, so the number it enforces and
 the history an administrator reads can never disagree.
 
-**Results are never stored.** Arguments are — they are what makes a call
+**Results are never stored.** Secrets in arguments (passwords, keys, tokens; also inside JSON `data` strings) are stored as `***`, file contents as their size. Arguments are — they are what makes a call
 auditable ("which customer did it read?") — truncated, and switchable off. But a
 log that copies the data it is meant to police becomes a second copy to protect.
 

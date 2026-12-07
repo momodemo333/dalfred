@@ -240,7 +240,7 @@ switch ($dalfred_route) {
 		// have one created (consent creates the key the tools act through).
 		$langs->load('dalfred@dalfred');
 		$consentRefusal = '';
-		if (!$user->hasRight('dalfred', 'use')) {
+		if (!$user->hasRight('dalfred', 'mcpexternal', 'use')) {
 			$consentRefusal = $langs->trans('DalfredOAuthNoUseRight', dol_escape_htmltag($user->login));
 		} elseif (empty($user->api_key) && !$oauthServer->mayCreateApiKey((int) $user->id)) {
 			$consentRefusal = $langs->trans('DalfredOAuthApiKeyNotAllowed', dol_escape_htmltag($user->login));
