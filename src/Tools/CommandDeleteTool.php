@@ -46,6 +46,20 @@ class CommandDeleteTool extends Tool
             return json_encode(['success' => false, 'error' => "Commande /{$name} introuvable."], JSON_UNESCAPED_UNICODE);
         }
 
+
+        // A shared command can be changed by its author or an administrator only.
+        if (!\Dalfred\Service\KnowledgeAccess::canWrite(
+            (int) $existing['fk_user'],
+            (string) $existing['scope'],
+            (int) $this->userId,
+            \Dalfred\Service\KnowledgeAccess::isAdmin($this->db, (int) $this->userId)
+        )) {
+            return json_encode([
+                'success' => false,
+                'error' => "La commande /{$name} est partagée : seul son auteur ou un administrateur peut la supprimer.",
+            ], JSON_UNESCAPED_UNICODE);
+        }
+
         // Defense in depth: only delete rows that are commands (command_name not null).
         // This prevents an accidental drop of a regular knowledge entry if rowid
         // collides somehow.

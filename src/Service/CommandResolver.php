@@ -59,7 +59,7 @@ class CommandResolver
      * - the user's own private commands win over a shared command of the same name
      * - shared commands of the entity are visible to all users
      *
-     * @return array{rowid: int, title: string, content: string, command_name: string, scope: string}|null
+     * @return array{rowid: int, fk_user: int, title: string, content: string, command_name: string, scope: string}|null
      */
     public function resolve(string $name, int $userId, int $entity): ?array
     {
@@ -69,7 +69,7 @@ class CommandResolver
 
         // ORDER BY: own private first (scope='private' AND fk_user matches),
         // then shared. LIMIT 1 picks the winner.
-        $sql = "SELECT rowid, title, content, command_name, scope FROM " . MAIN_DB_PREFIX . "dalfred_knowledge"
+        $sql = "SELECT rowid, fk_user, title, content, command_name, scope FROM " . MAIN_DB_PREFIX . "dalfred_knowledge"
             . " WHERE entity = " . (int) $entity
             . " AND command_name = '" . $this->db->escape($name) . "'"
             . " AND ("
@@ -87,6 +87,7 @@ class CommandResolver
         $row = $this->db->fetch_object($resql);
         return [
             'rowid' => (int) $row->rowid,
+            'fk_user' => (int) ($row->fk_user ?? 0),
             'title' => (string) $row->title,
             'content' => (string) $row->content,
             'command_name' => (string) $row->command_name,

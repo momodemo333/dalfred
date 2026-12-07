@@ -43,7 +43,8 @@ class KnowledgeDeleteTool extends Tool
         $sql = "DELETE FROM " . MAIN_DB_PREFIX . "dalfred_knowledge"
             . " WHERE rowid = " . (int) $id
             . " AND entity = " . (int) $this->entityId
-            . " AND (fk_user = " . (int) $this->userId . " OR scope = 'shared')";
+            // A shared entry can be changed by its author or an administrator only.
+            . " AND " . \Dalfred\Service\KnowledgeAccess::writeClause((int) $this->userId, \Dalfred\Service\KnowledgeAccess::isAdmin($this->db, (int) $this->userId));
 
         $result = $this->db->query($sql);
         if ($result && $this->db->affected_rows($result) > 0) {

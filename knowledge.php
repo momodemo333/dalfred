@@ -126,11 +126,14 @@ if ($action == 'add') {
     }
 }
 
+// A shared entry can be changed by its author or an administrator only.
+$knowledgeWriteClause = \Dalfred\Service\KnowledgeAccess::writeClause((int) $user->id, !empty($user->admin));
+
 if ($action == 'delete' && $id > 0) {
     $sql = "DELETE FROM ".MAIN_DB_PREFIX."dalfred_knowledge";
     $sql .= " WHERE rowid = ".(int)$id;
     $sql .= " AND entity = ".(int)$conf->entity;
-    $sql .= " AND (fk_user = ".(int)$user->id." OR scope = 'shared')";
+    $sql .= " AND ".$knowledgeWriteClause;
     $resql = $db->query($sql);
     if ($resql && $db->affected_rows($resql) > 0) {
         setEventMessages($langs->trans("KnowledgeDeleted"), null, 'mesgs');
@@ -179,9 +182,19 @@ if ($action == 'update' && $id > 0) {
         $sql .= ", command_name = ".($new_command_name === null ? "NULL" : "'".$db->escape($new_command_name)."'");
         $sql .= " WHERE rowid = ".(int)$id;
         $sql .= " AND entity = ".(int)$conf->entity;
-        $sql .= " AND (fk_user = ".(int)$user->id." OR scope = 'shared')";
+        $sql .= " AND ".$knowledgeWriteClause;
         $resql = $db->query($sql);
-        if ($resql) {
+        if ($resql && $db->affected_rows($resql) == 0) {
+            // Nothing matched: either nothing changed, or the entry is not this user's to change.
+            $checkOwn = $db->query("SELECT rowid FROM ".MAIN_DB_PREFIX."dalfred_knowledge WHERE rowid = ".(int)$id." AND entity = ".(int)$conf->entity." AND ".$knowledgeWriteClause);
+            if (!$checkOwn || $db->num_rows($checkOwn) == 0) {
+                setEventMessages($langs->trans("KnowledgeSharedWriteDenied"), null, 'errors');
+                $resql = null;
+            }
+        }
+        if ($resql === null) {
+            // refusal already reported
+        } elseif ($resql) {
             setEventMessages($langs->trans("KnowledgeUpdated"), null, 'mesgs');
         } else {
             setEventMessages($langs->trans("DalfredActionFailed"), dalfred_error_details($langs, $db->lasterror()), 'errors');
@@ -255,7 +268,7 @@ if ($action == 'edit' && $id > 0) {
     $sql_edit = "SELECT rowid, title, content, category, scope, command_name, fk_user FROM ".MAIN_DB_PREFIX."dalfred_knowledge";
     $sql_edit .= " WHERE rowid = ".(int)$id;
     $sql_edit .= " AND entity = ".(int)$conf->entity;
-    $sql_edit .= " AND (fk_user = ".(int)$user->id." OR scope = 'shared')";
+    $sql_edit .= " AND ".$knowledgeWriteClause;
     $res_edit = $db->query($sql_edit);
     if ($res_edit && $db->num_rows($res_edit) > 0) {
         $entry = $db->fetch_object($res_edit);
@@ -441,8 +454,15 @@ while ($i < min($num, $limit)) {
     // Date
     print '<td class="nowraponall">'.dol_print_date($db->jdate($obj->date_creation), 'dayhour', 'tzuser').'</td>';
 
-    // Actions
+    // Actions (a shared entry can be changed by its author or an administrator only)
     print '<td class="nowraponall">';
+    if (!\Dalfred\Service\KnowledgeAccess::canWrite((int) $obj->fk_user, (string) $obj->scope, (int) $user->id, !empty($user->admin))) {
+        print '<span class="opacitymedium" title="'.dol_escape_htmltag($langs->trans("KnowledgeSharedWriteDenied")).'">'.img_picto('', 'lock').'</span>';
+        print '</td>';
+        print '</tr>';
+        $i++;
+        continue;
+    }
     print '<a href="'.$_SERVER["PHP_SELF"].'?action=edit&id='.(int)$obj->rowid.'&token='.newToken().$param.'" title="'.$langs->trans("KnowledgeEdit").'">';
     print img_picto($langs->trans("KnowledgeEdit"), 'edit');
     print '</a>';

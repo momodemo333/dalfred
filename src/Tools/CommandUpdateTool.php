@@ -52,6 +52,20 @@ class CommandUpdateTool extends Tool
             return json_encode(['success' => false, 'error' => "Commande /{$name} introuvable."], JSON_UNESCAPED_UNICODE);
         }
 
+
+        // A shared command can be changed by its author or an administrator only.
+        if (!\Dalfred\Service\KnowledgeAccess::canWrite(
+            (int) $existing['fk_user'],
+            (string) $existing['scope'],
+            (int) $this->userId,
+            \Dalfred\Service\KnowledgeAccess::isAdmin($this->db, (int) $this->userId)
+        )) {
+            return json_encode([
+                'success' => false,
+                'error' => "La commande /{$name} est partagée : seul son auteur ou un administrateur peut la modifier.",
+            ], JSON_UNESCAPED_UNICODE);
+        }
+
         $sets = [];
         if ($title !== null && $title !== '') {
             $title = str_replace(['\\r\\n', '\\r', '\\n'], ["\r\n", "\r", "\n"], $title);
