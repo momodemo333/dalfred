@@ -284,19 +284,25 @@ switch ($dalfred_route) {
 		$langs->load('dalfred@dalfred');
 		llxHeader('', $langs->trans('DalfredOAuthConsentTitle'));
 
-		$clientLabel = !empty($client->client_name) ? $client->client_name : $client->client_id;
+		// The name is chosen by whoever registered the client: cleaned again here
+		// (clients registered before the rules), escaped, and never handed to
+		// trans() as a parameter (its tag markers would survive the escaping).
+		$clientLabel = \DolibarrMcpOAuth\OAuthServer::sanitizeClientName((string) $client->client_name);
+		if ($clientLabel === '') {
+			$clientLabel = (string) $client->client_id;
+		}
 
 		print '<div class="center" style="max-width:600px;margin:40px auto;">';
 		print load_fiche_titre($langs->trans('DalfredOAuthConsentTitle'), '', 'lock');
 		print '<div class="info" style="text-align:left;">';
-		print $langs->trans('DalfredOAuthConsentIntro', '<strong>'.dol_escape_htmltag($clientLabel).'</strong>', '<strong>'.dol_escape_htmltag($user->login).'</strong>');
+		print \DolibarrMcpOAuth\Support\ConsentText::trans($langs, 'DalfredOAuthConsentIntro', array('<strong>'.dol_escape_htmltag($clientLabel).'</strong>', '<strong>'.dol_escape_htmltag($user->login).'</strong>'));
 		print '</div>';
 
 		// Where the authorization code will go. The application name is free
 		// text chosen by whoever registered the client; the host is not.
 		$redirectInfo = $oauthServer->describeRedirect($client, $redirectUri);
 		print '<div class="'.($redirectInfo['known'] ? 'opacitymedium' : 'warning').'" style="text-align:left;margin-top:10px;">';
-		print $langs->trans('DalfredOAuthConsentDestination', '<strong>'.dol_escape_htmltag($redirectInfo['host']).'</strong>');
+		print \DolibarrMcpOAuth\Support\ConsentText::trans($langs, 'DalfredOAuthConsentDestination', array('<strong>'.dol_escape_htmltag($redirectInfo['host']).'</strong>'));
 		if (!$redirectInfo['known']) {
 			print '<br>'.$langs->trans('DalfredOAuthConsentUnknownHost');
 		}

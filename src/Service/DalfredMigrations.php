@@ -17,7 +17,7 @@ namespace Dalfred\Service;
 class DalfredMigrations
 {
     /** Current module version — must match modDalfred::$version */
-    public const MODULE_VERSION = '2.37.0';
+    public const MODULE_VERSION = '2.37.1';
 
     /**
      * Models that have been deprecated by their provider and must be remapped

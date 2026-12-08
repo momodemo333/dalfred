@@ -1,5 +1,32 @@
 # Changelog
 
+## [2.37.1] - 2026-12-08
+
+Security update of the external MCP access (only relevant where it is
+enabled, `DALFRED_MCP_EXTERNAL_ENABLED`).
+
+### Security
+- **The consent screen names the host that really receives the
+  authorization.** dolibarr-mcp-oauth 1.4.0 reads every redirect URI with one
+  strict parser, at registration, at authorization and for the host shown on
+  the consent screen. Redirect URIs that PHP and a browser could read
+  differently (backslash, user or password, fragment, control or non-ASCII
+  characters, encoded host, malformed port, uppercase host) are refused, and
+  the URI requested at authorization must be exactly a registered one. An AI
+  client registered earlier with such a URI must be connected again; Claude
+  and ChatGPT registrations are not affected.
+- **The application name can no longer inject HTML into the consent
+  screen.** It is cleaned at registration (printable characters, 100 at
+  most), cleaned again at display for applications registered earlier, and no
+  longer passed through the translation function, whose markers could turn
+  part of it into live HTML.
+- **The per-address registration limit uses the address of the connection**,
+  not an `X-Forwarded-For` header anyone can set. Behind a reverse proxy, list
+  the proxy addresses in the `DALFRED_OAUTH_TRUSTED_PROXIES` constant (Setup >
+  Other setup). The global limit (200 per hour) remains the last-resort guard.
+- Development files of a bundled third-party library (`codesniffer`) are no
+  longer shipped in the ZIP.
+
 ## [2.37.0] - 2026-12-07
 
 Completes the 2.36.0 security release for the external MCP access.
